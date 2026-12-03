@@ -22,8 +22,62 @@ export function SocketProvider({ children }) {
   const [messagesByMatch, setMessagesByMatch] = useState({});
   const [typingByMatch, setTypingByMatch] = useState({});
   const [unreadCount, setUnreadCount] = useState(0);
+  const [notifications, setNotifications] = useState([]);
   const [latestMatchEvent, setLatestMatchEvent] = useState(null);
   const [toast, setToast] = useState({ message: '', type: 'info' });
+
+  const prependNotification = useCallback((incoming) => {
+    if (!incoming) return;
+    const incomingId = incoming._id || incoming.id;
+
+    setNotifications((prev) => {
+      if (
+        incomingId &&
+        prev.some((n) => (n._id || n.id) === incomingId)
+      ) {
+        return prev;
+      }
+
+      const normalized = {
+        _id:
+          incomingId ||
+          `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        type: incoming.type || 'SYSTEM',
+        title: incoming.title || 'Notification',
+        body: incoming.body || incoming.message || '',
+        data: incoming.data || {},
+        isRead: Boolean(incoming.isRead),
+        createdAt: incoming.createdAt || new Date().toISOString(),
+      };
+
+      if (!normalized.isRead) {
+        setUnreadCount((c) => c + 1);
+      }
+
+      return [normalized, ...prev].slice(0, 50);
+    });
+  }, []);
+
+  const syncNotifications = useCallback((list) => {
+    const safeList = Array.isArray(list) ? list : [];
+    setNotifications(safeList);
+    setUnreadCount(safeList.filter((n) => !n.isRead).length);
+  }, []);
+
+  const markNotificationsReadLocal = useCallback((ids) => {
+    const idSet = Array.isArray(ids) && ids.length > 0 ? new Set(ids) : null;
+    setNotifications((prev) => {
+      const next = prev.map((n) => {
+        const nid = n._id || n.id;
+        if (!idSet || idSet.has(nid)) {
+          return { ...n, isRead: true };
+        }
+        return n;
+      });
+      setUnreadCount(next.filter((n) => !n.isRead).length);
+      return next;
+    });
+  }, []);
 
   const appendOrDedupeMessage = useCallback((matchId, incoming) => {
     if (!matchId || !incoming) return;
@@ -84,7 +138,22 @@ export function SocketProvider({ children }) {
 
     socket.on('match:new', (payload) => {
       setLatestMatchEvent(payload);
-      setUnreadCount((c) => c + 1);
+      prependNotification({
+        _id:
+          payload?.notification?._id ||
+          payload?._id ||
+          (payload?.matchId ? `match:${payload.matchId}` : undefined),
+        type: 'MATCH_NEW',
+        title:
+          payload?.title ||
+          `New match with ${payload?.user?.name || 'a builder'}!`,
+        body: payload?.body || 'Start a conversation or invite them to your team.',
+        data: {
+          matchId: payload?.matchId || payload?.match?._id,
+          eventId: payload?.eventId,
+        },
+        createdAt: payload?.createdAt || new Date().toISOString(),
+      });
       setToast({
         message: `New match with ${payload?.user?.name || 'a builder'}!`,
         type: 'success',
@@ -133,7 +202,20 @@ export function SocketProvider({ children }) {
     });
 
     socket.on('team:invite', (payload) => {
-      setUnreadCount((c) => c + 1);
+      prependNotification({
+        _id:
+          payload?.notification?._id ||
+          payload?._id ||
+          (payload?.teamId ? `invite:${payload.teamId}:${Date.now()}` : undefined),
+        type: 'TEAM_INVITE',
+        title: payload?.title || 'Team Invite',
+        body: payload?.message || payload?.body || 'You received a new team invite!',
+        data: {
+          teamId: payload?.teamId || payload?.team?._id,
+          eventId: payload?.eventId,
+        },
+        createdAt: payload?.createdAt || new Date().toISOString(),
+      });
       setToast({
         message: payload?.message || 'You received a new team invite!',
         type: 'info',
@@ -148,10 +230,19 @@ export function SocketProvider({ children }) {
     });
 
     socket.on('notify', (payload) => {
-      setUnreadCount((c) => c + 1);
+      const notif = payload?.notification || payload;
+      prependNotification({
+        _id: notif?._id || notif?.id,
+        type: notif?.type || 'SYSTEM',
+        title: notif?.title || 'New notification',
+        body: notif?.body || notif?.message || '',
+        data: notif?.data || {},
+        isRead: Boolean(notif?.isRead),
+        createdAt: notif?.createdAt || new Date().toISOString(),
+      });
       setToast({
-        message: payload?.message || 'New notification',
-        type: payload?.type || 'info',
+        message: notif?.body || notif?.message || notif?.title || 'New notification',
+        type: payload?.type && ['info', 'success', 'warning', 'error'].includes(payload.type) ? payload.type : 'info',
       });
     });
 
@@ -162,7 +253,7 @@ export function SocketProvider({ children }) {
       socketRef.current = null;
       setConnected(false);
     };
-  }, [isAuthenticated, token, user, appendOrDedupeMessage]);
+  }, [isAuthenticated, token, user, appendOrDedupeMessage, prependNotification]);
 
   const setMatchMessages = useCallback((matchId, messages) => {
     setMessagesByMatch((prev) => ({ ...prev, [matchId]: messages }));
@@ -218,9 +309,12 @@ export function SocketProvider({ children }) {
       messagesByMatch,
       typingByMatch,
       unreadCount,
+      notifications,
       latestMatchEvent,
       clearLatestMatchEvent: () => setLatestMatchEvent(null),
       clearUnreadCount: () => setUnreadCount(0),
+      syncNotifications,
+      markNotificationsReadLocal,
       setMatchMessages,
       prependMatchMessages,
       sendMessage,
@@ -232,7 +326,10 @@ export function SocketProvider({ children }) {
       messagesByMatch,
       typingByMatch,
       unreadCount,
+      notifications,
       latestMatchEvent,
+      syncNotifications,
+      markNotificationsReadLocal,
       setMatchMessages,
       prependMatchMessages,
       sendMessage,
