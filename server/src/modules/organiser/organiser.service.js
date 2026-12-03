@@ -27,38 +27,80 @@ export async function getEventStats(eventId, requester) {
   const event = await verifyEventOwnership(eventId, requester);
   const participantIds = event.participants || [];
 
-  const [participants, teams, matchCount, swipeCount, membershipCount] = await Promise.all([
-    User.find({ _id: { $in: participantIds } }).select('roles experienceLevel college city').lean(),
-    Team.find({ eventId }).select('status members maxSize openRoles').lean(),
+  const [participants, teams, matchCount, swipeCount, memberships] = await Promise.all([
+    User.find({ _id: { $in: participantIds } }).select('name roles lookingForRoles experienceLevel college city').lean(),
+    Team.find({ eventId }).select('name status members maxSize openRoles').lean(),
     Match.countDocuments({ eventId }),
     Swipe.countDocuments({ eventId }),
-    TeamMembership.countDocuments({ eventId }),
+    TeamMembership.find({ eventId }).select('userId').lean(),
   ]);
 
   const roleDistribution = {};
+  const roleDemand = {};
   for (const p of participants) {
     for (const role of p.roles || []) {
       const key = String(role).trim().toUpperCase();
       if (!key) continue;
       roleDistribution[key] = (roleDistribution[key] || 0) + 1;
     }
+    for (const needed of p.lookingForRoles || []) {
+      const key = String(needed).trim().toUpperCase();
+      if (!key) continue;
+      roleDemand[key] = (roleDemand[key] || 0) + 1;
+    }
   }
 
   const teamStats = { total: teams.length, OPEN: 0, FULL: 0, LOCKED: 0 };
   for (const t of teams) {
     teamStats[t.status] = (teamStats[t.status] || 0) + 1;
+    for (const openRole of t.openRoles || []) {
+      const key = String(openRole).trim().toUpperCase();
+      if (!key) continue;
+      roleDemand[key] = (roleDemand[key] || 0) + 1;
+    }
   }
+
+  const allRoleKeys = [...new Set([...Object.keys(roleDistribution), ...Object.keys(roleDemand)])].sort();
+  const roleSupplyDemand = allRoleKeys.map((role) => ({
+    role,
+    supply: roleDistribution[role] || 0,
+    demand: roleDemand[role] || 0,
+  }));
+
+  const teamedUserIds = new Set(memberships.map((m) => String(m.userId)));
+  const soloBuildersList = participants
+    .filter((p) => !teamedUserIds.has(String(p._id)))
+    .map((p) => ({
+      _id: String(p._id),
+      id: String(p._id),
+      name: p.name,
+      roles: Array.isArray(p.roles) ? p.roles : [],
+    }));
+
+  const teamsList = teams.map((t) => ({
+    _id: String(t._id),
+    id: String(t._id),
+    name: t.name,
+    status: t.status,
+    members: t.members || [],
+    memberCount: Array.isArray(t.members) ? t.members.length : 0,
+    maxSize: t.maxSize,
+    openRoles: Array.isArray(t.openRoles) ? t.openRoles : [],
+  }));
 
   return {
     eventId: String(event._id),
     eventName: event.name,
     participantCount: participants.length,
-    teamedParticipants: membershipCount,
-    unassignedParticipants: Math.max(0, participants.length - membershipCount),
+    teamedParticipants: memberships.length,
+    unassignedParticipants: Math.max(0, participants.length - memberships.length),
     matchCount,
     swipeCount,
     teams: teamStats,
+    teamsList,
+    soloBuildersList,
     roleDistribution,
+    roleSupplyDemand,
   };
 }
 

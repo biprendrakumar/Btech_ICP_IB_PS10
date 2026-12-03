@@ -178,7 +178,11 @@ export function OrganiserDashboard() {
         demand: 0,
       }))
     : [];
-  const teams = Array.isArray(stats?.teams) ? stats.teams : [];
+  const teams = Array.isArray(stats?.teamsList)
+    ? stats.teamsList
+    : Array.isArray(stats?.teams)
+    ? stats.teams
+    : [];
   const soloList = Array.isArray(stats?.soloBuildersList)
     ? stats.soloBuildersList
     : [];
