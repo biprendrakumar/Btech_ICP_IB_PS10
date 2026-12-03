@@ -80,6 +80,11 @@ export function initializeSocket(
   ioInstance = io;
   const activeSocketsByUser = new Map();
   const rateLimitsByUser = new Map();
+  httpServer.once('close', () => {
+    if (ioInstance === io) ioInstance = null;
+    activeSocketsByUser.clear();
+    rateLimitsByUser.clear();
+  });
 
   io.use(async (socket, next) => {
     const token = socket.handshake.auth?.token;

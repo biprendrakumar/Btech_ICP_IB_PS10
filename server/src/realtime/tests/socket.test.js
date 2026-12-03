@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { afterEach, test } from "node:test";
 import { io as createClient } from "socket.io-client";
-import { initializeSocket, userRoom } from "../socket.js";
+import { getIO, initializeSocket, userRoom } from "../socket.js";
+import { emitToUsers } from "../../modules/chat/notification.service.js";
 import env from "../../config/env.js";
 
 const clients = new Set();
@@ -58,6 +59,17 @@ test("uses CLIENT_URL and credentialed CORS even when socket options request a w
 
   assert.equal(socketServer.opts.cors.origin, env.CLIENT_URL);
   assert.equal(socketServer.opts.cors.credentials, true);
+});
+
+test("clears the notification emitter when the HTTP server closes", async () => {
+  await startSocketServer(async () => ({ sub: "user-1" }));
+  const activeServer = socketServer;
+  await new Promise((resolve) => activeServer.close(resolve));
+  socketServer = undefined;
+  httpServer = undefined;
+
+  assert.equal(getIO(), null);
+  assert.equal(await emitToUsers(["user-1"], "notify", { title: "Offline" }), 0);
 });
 
 test("rejects sockets without a token", async () => {
