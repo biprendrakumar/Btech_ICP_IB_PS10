@@ -4,7 +4,12 @@ import Block from '../../../models/Block.js';
 import Match from '../../../models/Match.js';
 import Message from '../../../models/Message.js';
 import User from '../../../models/User.js';
-import { getMatchMessages, markMatchMessagesRead, persistMessage } from '../chat.service.js';
+import {
+  getMatchMessages,
+  listMatches,
+  markMatchMessagesRead,
+  persistMessage,
+} from '../chat.service.js';
 
 const TEST_MONGO_URI =
   process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/teamup_realtime_integration_test';
@@ -140,6 +145,24 @@ describe('chat service MongoDB integration', () => {
 
     const untouched = await Message.findById(otherMatchMessage._id).lean();
     expect(untouched.readBy.map(String)).not.toContain(String(userA._id));
+  });
+
+  it('hides blocked matches and rejects history and message access', async () => {
+    await Block.create({ blockerId: userA._id, blockedId: userB._id });
+
+    expect(await listMatches(userA._id)).toEqual([]);
+    await expect(
+      getMatchMessages(userA._id, String(match._id))
+    ).rejects.toMatchObject({ code: 'MATCH_BLOCKED' });
+    await expect(
+      persistMessage({
+        userId: userA._id,
+        matchId: String(match._id),
+        text: 'Cannot send',
+        clientId: 'blocked-chat',
+      })
+    ).rejects.toMatchObject({ code: 'MATCH_BLOCKED' });
+    expect(await Message.countDocuments({ matchId: match._id })).toBe(0);
   });
 
   it('handles concurrent duplicate client IDs idempotently', async () => {
