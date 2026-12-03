@@ -469,15 +469,34 @@ export async function getDeck({
         now,
       });
 
+      const sanitizedUser = sanitizeUserForDeck(candidate);
       scoredEntries.push({
         type: 'USER',
-        targetType: 'user',
+        targetType: 'USER',
         id: cid,
-        target: sanitizeUserForDeck(candidate),
+        _id: cid,
+        name: sanitizedUser.name,
+        photoUrl: sanitizedUser.photoUrl,
+        headline: sanitizedUser.headline,
+        roles: sanitizedUser.roles,
+        skills: sanitizedUser.skills,
+        interests: sanitizedUser.interests,
+        availability: Array.isArray(sanitizedUser.availability)
+          ? sanitizedUser.availability
+          : sanitizedUser.availability?.slots || [],
+        target: sanitizedUser,
         score: comp.score,
         compatibilityScore: comp.compatibilityScore,
         why: comp.why,
-        breakdown: comp.breakdown,
+        reasons: comp.why.reasons,
+        breakdown: {
+          complementarity: comp.why.complementarity,
+          interests: comp.why.interests,
+          availability: comp.why.availability,
+          experience: comp.why.experience,
+          proximity: comp.why.proximity,
+        },
+        breakdownRatios: comp.breakdown,
         rankingScore,
         adjustments,
       });
@@ -547,15 +566,32 @@ export async function getDeck({
         now,
       });
 
+      const sanitizedTeam = sanitizeTeamForDeck(team, teamMembers);
       scoredEntries.push({
         type: 'TEAM',
-        targetType: 'team',
+        targetType: 'TEAM',
         id: tid,
-        target: sanitizeTeamForDeck(team, teamMembers),
+        _id: tid,
+        name: sanitizedTeam.name,
+        description: sanitizedTeam.description,
+        openRoles: sanitizedTeam.openRoles,
+        skills: sanitizedTeam.requiredSkills,
+        members: sanitizedTeam.members,
+        maxSize: sanitizedTeam.maxSize,
+        memberCount: sanitizedTeam.memberCount,
+        target: sanitizedTeam,
         score: comp.score,
         compatibilityScore: comp.compatibilityScore,
         why: comp.why,
-        breakdown: comp.breakdown,
+        reasons: comp.why.reasons,
+        breakdown: {
+          complementarity: comp.why.complementarity,
+          interests: comp.why.interests,
+          availability: comp.why.availability,
+          experience: comp.why.experience,
+          proximity: comp.why.proximity,
+        },
+        breakdownRatios: comp.breakdown,
         rankingScore,
         adjustments,
       });
