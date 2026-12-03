@@ -121,7 +121,8 @@ export function EventDetail() {
     event.participants?.length ??
     0;
   const isJoined = Boolean(event.isJoined || event.joined || event.membership);
-  const teamStatus = event.teamStatus || event.currentTeam?.name || null;
+  const teamStatus =
+    event.teamStatus || event.currentTeam?.name || event.myTeam?.name || null;
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-6 sm:py-8">
@@ -217,7 +218,7 @@ export function EventDetail() {
           <div className="flex items-center gap-2">
             <Calendar className="h-4 w-4 text-[#4F46E5]" aria-hidden="true" />
             <span>
-              {formatDate(event.startDate)} – {formatDate(event.endDate)}
+              {formatDate(event.startAt || event.startDate)} – {formatDate(event.endAt || event.endDate)}
             </span>
           </div>
           <div className="flex items-center gap-2">

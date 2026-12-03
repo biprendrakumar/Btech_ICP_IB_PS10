@@ -163,11 +163,20 @@ export function OrganiserDashboard() {
     );
   }
 
-  const totalBuilders = stats?.totalBuilders ?? stats?.participantsCount ?? 0;
-  const teamsFormed = stats?.teamsFormed ?? stats?.teamsCount ?? 0;
-  const soloBuilders = stats?.soloBuilders ?? stats?.unmatchedCount ?? 0;
+  const totalBuilders =
+    stats?.totalBuilders ?? stats?.participantCount ?? stats?.participantsCount ?? 0;
+  const teamsFormed =
+    stats?.teamsFormed ?? stats?.teams?.total ?? stats?.teamsCount ?? 0;
+  const soloBuilders =
+    stats?.soloBuilders ?? stats?.unassignedParticipants ?? stats?.unmatchedCount ?? 0;
   const roleChartData = Array.isArray(stats?.roleSupplyDemand)
     ? stats.roleSupplyDemand
+    : stats?.roleDistribution
+    ? Object.entries(stats.roleDistribution).map(([role, supply]) => ({
+        role,
+        supply,
+        demand: 0,
+      }))
     : [];
   const teams = Array.isArray(stats?.teams) ? stats.teams : [];
   const soloList = Array.isArray(stats?.soloBuildersList)

@@ -12,10 +12,12 @@ const SCORE_BREAKDOWN_FIELDS = [
 export function WhyScoreSheet({ isOpen, onClose, card }) {
   if (!card) return null;
 
-  const scoreObj = card.score || {};
+  const scoreObj = typeof card.score === 'object' && card.score !== null ? card.score : {};
   const breakdown = scoreObj.breakdown || card.breakdown || scoreObj;
   const total =
-    scoreObj.total ?? card.compatibilityScore ?? card.matchScore ?? 0;
+    typeof card.score === 'number'
+      ? card.score
+      : scoreObj.total ?? card.compatibilityScore ?? card.matchScore ?? 0;
   const reasons = Array.isArray(card.reasons)
     ? card.reasons
     : Array.isArray(scoreObj.reasons)

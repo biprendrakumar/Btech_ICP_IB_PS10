@@ -50,9 +50,17 @@ export async function resolveAdminReport(reportId, payload) {
 }
 
 export async function updateAdminUser(userId, payload) {
+  if (payload.organiserApproved !== undefined) {
+    const response = await api.patch(
+      `/auth/organisers/${encodeURIComponent(userId)}/approval`,
+      { status: payload.organiserApproved ? 'APPROVED' : 'REJECTED' }
+    );
+    return unwrap(response.data);
+  }
+
   const response = await api.patch(
-    `/admin/users/${encodeURIComponent(userId)}`,
-    payload
+    `/admin/users/${encodeURIComponent(userId)}/ban`,
+    { isBanned: Boolean(payload.isBanned ?? payload.banned ?? true) }
   );
   return unwrap(response.data);
 }
@@ -64,9 +72,18 @@ export async function getPendingOrganisers() {
 }
 
 export async function getAdminSkills() {
-  const response = await api.get('/admin/skills');
-  const data = unwrap(response.data);
-  return Array.isArray(data) ? data : data.skills || [];
+  try {
+    const response = await api.get('/admin/skills');
+    const data = unwrap(response.data);
+    return Array.isArray(data) ? data : data.skills || [];
+  } catch (err) {
+    if (err?.status === 404) {
+      const fallback = await api.get('/skills');
+      const data = unwrap(fallback.data);
+      return Array.isArray(data) ? data : data.skills || [];
+    }
+    throw err;
+  }
 }
 
 export async function createAdminSkill(payload) {

@@ -36,7 +36,7 @@ export async function joinEvent(eventId) {
 }
 
 export async function leaveEvent(eventId) {
-  const response = await api.delete(`/events/${encodeURIComponent(eventId)}/leave`);
+  const response = await api.post(`/events/${encodeURIComponent(eventId)}/leave`);
   return unwrap(response.data);
 }
 

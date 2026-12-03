@@ -24,10 +24,9 @@ export function SwipeCard({
   const targetType = card.targetType || (card.openRoles ? 'TEAM' : 'USER');
   const isTeam = targetType === 'TEAM';
   const score =
-    card.score?.total ??
-    card.compatibilityScore ??
-    card.matchScore ??
-    0;
+    typeof card.score === 'number'
+      ? card.score
+      : card.score?.total ?? card.compatibilityScore ?? card.matchScore ?? 0;
 
   const name = card.name || card.title || 'Builder';
   const headline = card.headline || card.description || '';

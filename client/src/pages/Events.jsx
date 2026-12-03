@@ -163,7 +163,7 @@ export function Events() {
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                       <span className="inline-flex items-center gap-1 font-medium">
                         <Calendar className="h-3.5 w-3.5 text-[#4F46E5]" aria-hidden="true" />
-                        {formatDate(event.startDate)} – {formatDate(event.endDate)}
+                        {formatDate(event.startAt || event.startDate)} – {formatDate(event.endAt || event.endDate)}
                       </span>
                       {event.mode && (
                         <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">

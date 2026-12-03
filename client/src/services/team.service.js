@@ -25,7 +25,10 @@ export async function getTeamById(teamId) {
 export async function inviteToTeam(teamId, payload) {
   const response = await api.post(
     `/teams/${encodeURIComponent(teamId)}/invites`,
-    payload
+    {
+      toUserId: payload.toUserId || payload.userId || payload.target,
+      role: payload.role || '',
+    }
   );
   return unwrap(response.data);
 }

@@ -57,14 +57,12 @@ export function CreateEventModal({ isOpen, onClose, onCreated }) {
       const created = await eventService.createEvent({
         name: form.name.trim(),
         description: form.description.trim(),
-        startDate: form.startDate,
-        endDate: form.endDate,
-        teamDeadline: form.teamDeadline || form.startDate,
+        startAt: new Date(form.startDate).toISOString(),
+        endAt: new Date(form.endDate).toISOString(),
+        teamDeadline: new Date(form.teamDeadline || form.endDate).toISOString(),
         teamMin: Number(form.teamMin),
         teamMax: Number(form.teamMax),
         themes,
-        mode: form.mode,
-        location: form.location.trim(),
       });
 
       onCreated?.(created);
