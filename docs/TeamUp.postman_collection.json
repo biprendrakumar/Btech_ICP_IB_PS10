@@ -1,0 +1,306 @@
+{
+  "info": {
+    "_postman_id": "a7b6c5d4-1010-4b2a-9f8e-teamupps10001",
+    "name": "TeamUp — PS 10 API Collection",
+    "description": "Complete REST API collection for TeamUp (Auth, Profile, Events, Matching Deck, Swipes, Teams, Safety, Chat, Notifications, Organiser, Admin).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000/api/v1" },
+    { "key": "token", "value": "" },
+    { "key": "eventId", "value": "" },
+    { "key": "targetUserId", "value": "" },
+    { "key": "teamId", "value": "" },
+    { "key": "inviteId", "value": "" },
+    { "key": "matchId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "GET Health Check",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "url": "{{baseUrl}}/health"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "POST Register",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Aman Builder\",\n  \"email\": \"aman@teamup.dev\",\n  \"password\": \"TeamUpDemo123!\",\n  \"role\": \"BUILDER\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/register"
+          }
+        },
+        {
+          "name": "POST Login",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"builder001@teamup.dev\",\n  \"password\": \"TeamUpDemo123!\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "GET Current User",
+          "request": { "method": "GET", "url": "{{baseUrl}}/auth/me" }
+        },
+        {
+          "name": "POST Logout",
+          "request": { "method": "POST", "url": "{{baseUrl}}/auth/logout" }
+        }
+      ]
+    },
+    {
+      "name": "Profile & Skills",
+      "item": [
+        {
+          "name": "GET My Profile",
+          "request": { "method": "GET", "url": "{{baseUrl}}/profile/me" }
+        },
+        {
+          "name": "PUT Update My Profile",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"headline\": \"Full-stack React + Node builder\",\n  \"roles\": [\"FRONTEND\"],\n  \"lookingForRoles\": [\"BACKEND\", \"DESIGN\"],\n  \"interests\": [\"AI\", \"EdTech\"],\n  \"availability\": { \"slots\": [\"evenings\", \"weekends\"], \"mode\": \"FLEXIBLE\" },\n  \"experienceLevel\": 2,\n  \"college\": \"IIT Delhi\"\n}"
+            },
+            "url": "{{baseUrl}}/profile/me"
+          }
+        },
+        {
+          "name": "GET Public / Matched Profile",
+          "request": { "method": "GET", "url": "{{baseUrl}}/profile/{{targetUserId}}" }
+        },
+        {
+          "name": "GET Skills Taxonomy",
+          "request": { "method": "GET", "url": "{{baseUrl}}/skills" }
+        }
+      ]
+    },
+    {
+      "name": "Events",
+      "item": [
+        {
+          "name": "GET Events",
+          "request": { "method": "GET", "url": "{{baseUrl}}/events" }
+        },
+        {
+          "name": "POST Create Event (Approved Organiser)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"HackFest 2026\",\n  \"description\": \"48h AI hackathon\",\n  \"startAt\": \"2026-12-10T09:00:00.000Z\",\n  \"endAt\": \"2026-12-12T09:00:00.000Z\",\n  \"teamMin\": 2,\n  \"teamMax\": 4,\n  \"themes\": [\"AI\", \"EdTech\"],\n  \"teamDeadline\": \"2026-12-11T09:00:00.000Z\"\n}"
+            },
+            "url": "{{baseUrl}}/events"
+          }
+        },
+        {
+          "name": "POST Join Event",
+          "request": { "method": "POST", "url": "{{baseUrl}}/events/{{eventId}}/join" }
+        },
+        {
+          "name": "POST Leave Event",
+          "request": { "method": "POST", "url": "{{baseUrl}}/events/{{eventId}}/leave" }
+        }
+      ]
+    },
+    {
+      "name": "Matching & Swipes",
+      "item": [
+        {
+          "name": "GET Ranked Deck (Member 1)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/events/{{eventId}}/deck?type=all&limit=20"
+          }
+        },
+        {
+          "name": "POST Record Swipe (LIKE / PASS / SUPER)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetType\": \"USER\",\n  \"targetId\": \"{{targetUserId}}\",\n  \"action\": \"LIKE\"\n}"
+            },
+            "url": "{{baseUrl}}/events/{{eventId}}/swipes"
+          }
+        },
+        {
+          "name": "POST Undo Last PASS",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"{{eventId}}\"\n}"
+            },
+            "url": "{{baseUrl}}/swipes/undo"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Teams",
+      "item": [
+        {
+          "name": "POST Create Team",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"{{eventId}}\",\n  \"name\": \"ChaiOps\",\n  \"maxSize\": 4,\n  \"openRoles\": [\"DESIGN\", \"BACKEND\"]\n}"
+            },
+            "url": "{{baseUrl}}/teams"
+          }
+        },
+        {
+          "name": "GET My / Event Teams",
+          "request": { "method": "GET", "url": "{{baseUrl}}/teams?eventId={{eventId}}" }
+        },
+        {
+          "name": "POST Invite Matched User to Team",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"toUserId\": \"{{targetUserId}}\",\n  \"role\": \"MEMBER\"\n}"
+            },
+            "url": "{{baseUrl}}/teams/{{teamId}}/invites"
+          }
+        },
+        {
+          "name": "POST Respond to Team Invite",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"ACCEPT\"\n}"
+            },
+            "url": "{{baseUrl}}/invites/{{inviteId}}/respond"
+          }
+        },
+        {
+          "name": "POST Leave Team",
+          "request": { "method": "POST", "url": "{{baseUrl}}/teams/{{teamId}}/leave" }
+        }
+      ]
+    },
+    {
+      "name": "Chat & Notifications",
+      "item": [
+        {
+          "name": "GET Matches",
+          "request": { "method": "GET", "url": "{{baseUrl}}/matches" }
+        },
+        {
+          "name": "GET Match Messages (Cursor)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/matches/{{matchId}}/messages?limit=30" }
+        },
+        {
+          "name": "POST Send Message (REST + clientId Dedupe)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"Hey! Want to team up for the hackathon?\",\n  \"clientId\": \"msg-uuid-001\"\n}"
+            },
+            "url": "{{baseUrl}}/matches/{{matchId}}/messages"
+          }
+        },
+        {
+          "name": "GET Notifications",
+          "request": { "method": "GET", "url": "{{baseUrl}}/notifications" }
+        }
+      ]
+    },
+    {
+      "name": "Safety, Organiser & Admin",
+      "item": [
+        {
+          "name": "POST Block User",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"blockedId\": \"{{targetUserId}}\",\n  \"reason\": \"Spam\"\n}"
+            },
+            "url": "{{baseUrl}}/blocks"
+          }
+        },
+        {
+          "name": "POST Report User",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reportedUserId\": \"{{targetUserId}}\",\n  \"eventId\": \"{{eventId}}\",\n  \"reason\": \"Spam\",\n  \"details\": \"Unsolicited links\"\n}"
+            },
+            "url": "{{baseUrl}}/reports"
+          }
+        },
+        {
+          "name": "GET Organiser Stats",
+          "request": { "method": "GET", "url": "{{baseUrl}}/org/events/{{eventId}}/stats" }
+        },
+        {
+          "name": "GET Organiser Export CSV",
+          "request": { "method": "GET", "url": "{{baseUrl}}/org/events/{{eventId}}/export.csv" }
+        },
+        {
+          "name": "POST Organiser Announcement",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Submission Deadline\",\n  \"message\": \"2 hours left to finalize teams!\"\n}"
+            },
+            "url": "{{baseUrl}}/org/events/{{eventId}}/announcements"
+          }
+        },
+        {
+          "name": "GET Admin Reports",
+          "request": { "method": "GET", "url": "{{baseUrl}}/admin/reports" }
+        }
+      ]
+    }
+  ]
+}
