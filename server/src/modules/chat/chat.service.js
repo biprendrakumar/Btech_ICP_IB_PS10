@@ -229,9 +229,8 @@ export async function persistMessage({ userId, matchId, text, clientId }) {
   }
 
   const { peerId } = await assertAuthorizedMatch(userId, matchId);
-
-  let messageDoc;
-  let isDuplicate = false;
+let messageDoc;
+let isDuplicate;
 
   try {
     const res = await Message.findOneAndUpdate(
