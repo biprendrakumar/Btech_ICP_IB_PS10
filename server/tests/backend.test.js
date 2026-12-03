@@ -24,6 +24,7 @@ import * as teamsService from '../src/modules/teams/teams.service.js';
 import * as profileService from '../src/modules/profile/profile.service.js';
 import * as organiserService from '../src/modules/organiser/organiser.service.js';
 import * as safetyService from '../src/modules/safety/safety.service.js';
+import * as eventsService from '../src/modules/events/events.service.js';
 import { updateProfileSchema } from '../src/modules/profile/profile.schema.js';
 import { createEventSchema } from '../src/modules/events/events.schema.js';
 
@@ -449,5 +450,41 @@ describe('Privacy & Organiser Authorization', () => {
       { role: 'DESIGN', supply: 0, demand: 1 },
       { role: 'FRONTEND', supply: 1, demand: 1 },
     ]);
+  });
+
+  it('supports search filtering and pagination in eventsService.listEvents', async () => {
+    const mockQuery = {
+      populate() {
+        return mockQuery;
+      },
+      sort() {
+        return mockQuery;
+      },
+      skip: vi.fn().mockReturnValue({
+        limit: vi.fn().mockReturnValue({
+          lean: async () => [
+            { _id: EVENT_ID, name: 'AI Winter Hack', themes: ['AI'], participants: [ID_A] },
+          ],
+        }),
+      }),
+    };
+    const findSpy = vi.spyOn(Event, 'find').mockReturnValue(mockQuery);
+    vi.spyOn(Event, 'countDocuments').mockResolvedValue(12);
+    vi.spyOn(TeamMembership, 'find').mockReturnValue({
+      populate: () => ({ lean: async () => [] }),
+    });
+
+    const result = await eventsService.listEvents(ID_A, { search: 'AI', page: 2, limit: 5 });
+    expect(findSpy).toHaveBeenCalledTimes(1);
+    const filterArg = findSpy.mock.calls[0][0];
+    expect(Array.isArray(filterArg.$or)).toBe(true);
+    expect(result.events).toHaveLength(1);
+    expect(result.events[0].isJoined).toBe(true);
+    expect(result.pagination).toEqual({
+      page: 2,
+      limit: 5,
+      total: 12,
+      totalPages: 3,
+    });
   });
 });
