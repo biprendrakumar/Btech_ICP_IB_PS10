@@ -20,6 +20,35 @@ export const SIGNUP_ROLES = [
   },
 ];
 
+export const BUILDER_ROLES = [
+  'FRONTEND',
+  'BACKEND',
+  'FULLSTACK',
+  'ML',
+  'DESIGN',
+  'MOBILE',
+  'DEVOPS',
+  'PITCH/PM',
+];
+
+export const AVAILABILITY_SLOTS = [
+  { value: 'WEEKDAY_MORN', label: 'Weekday Mornings' },
+  { value: 'WEEKDAY_AFT', label: 'Weekday Afternoons' },
+  { value: 'WEEKDAY_EVE', label: 'Weekday Evenings' },
+  { value: 'WEEKEND_DAY', label: 'Weekend Days' },
+  { value: 'WEEKEND_NIGHT', label: 'Weekend Nights' },
+  { value: 'FULL_TIME', label: 'Full Hackathon Sprint' },
+];
+
+export const EXPERIENCE_LEVELS = [
+  { value: 1, label: '1 · First-Timer', description: '0–1 hackathons' },
+  { value: 2, label: '2 · Builder', description: '2–3 hackathons' },
+  { value: 3, label: '3 · Seasoned', description: '4–7 hackathons' },
+  { value: 4, label: '4 · Veteran', description: '8+ hackathons / finalist' },
+];
+
+export const MIN_SWIPE_COMPLETENESS = 60;
+
 export const STORAGE_KEYS = Object.freeze({
   TOKEN: 'teamup_access_token',
   USER: 'teamup_user',
@@ -35,6 +64,6 @@ export function getDefaultRouteForRole(role) {
       return '/admin';
     case ROLES.BUILDER:
     default:
-      return '/discover';
+      return '/events';
   }
 }

@@ -6,6 +6,10 @@ import { EmptyState, ProtectedRoute } from './components/index.js';
 import { Landing } from './pages/Landing.jsx';
 import { Login } from './pages/Login.jsx';
 import { Signup } from './pages/Signup.jsx';
+import { ProfileOnboarding } from './pages/ProfileOnboarding.jsx';
+import { Events } from './pages/Events.jsx';
+import { EventDetail } from './pages/EventDetail.jsx';
+import { PublicProfile } from './pages/PublicProfile.jsx';
 import { ROLES } from './utils/constants.js';
 
 function PhasePlaceholder({ title, description }) {
@@ -23,6 +27,56 @@ export function App() {
         <Routes>
           <Route element={<MainLayout />}>
             <Route path="/" element={<Landing />} />
+
+            <Route
+              path="/onboarding"
+              element={
+                <ProtectedRoute allowedRoles={[ROLES.BUILDER]}>
+                  <ProfileOnboarding />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/profile"
+              element={<Navigate to="/onboarding" replace />}
+            />
+
+            <Route
+              path="/events"
+              element={
+                <ProtectedRoute>
+                  <Events />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/events/:id"
+              element={
+                <ProtectedRoute>
+                  <EventDetail />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/events/:id/swipe"
+              element={
+                <ProtectedRoute allowedRoles={[ROLES.BUILDER]}>
+                  <PhasePlaceholder
+                    title="Swipe Deck"
+                    description="Compatibility-ranked swipe deck will be enabled in Phase 3."
+                  />
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
+              path="/u/:username"
+              element={
+                <ProtectedRoute>
+                  <PublicProfile />
+                </ProtectedRoute>
+              }
+            />
 
             <Route
               path="/discover"
@@ -53,17 +107,6 @@ export function App() {
                   <PhasePlaceholder
                     title="Your Teams"
                     description="Team formation and open role listings will be enabled in the next phase."
-                  />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/profile"
-              element={
-                <ProtectedRoute allowedRoles={[ROLES.BUILDER]}>
-                  <PhasePlaceholder
-                    title="Builder Profile"
-                    description="Skills, availability, and contact link management will be enabled in the next phase."
                   />
                 </ProtectedRoute>
               }

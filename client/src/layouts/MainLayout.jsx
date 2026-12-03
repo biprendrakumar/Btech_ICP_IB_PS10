@@ -18,14 +18,15 @@ import { Button } from '../components/Button.jsx';
 
 const NAV_BY_ROLE = {
   [ROLES.BUILDER]: [
+    { to: '/events', label: 'Events', icon: CalendarRange },
     { to: '/discover', label: 'Discover', icon: Compass },
     { to: '/matches', label: 'Matches', icon: HeartHandshake },
     { to: '/teams', label: 'Teams', icon: Users },
-    { to: '/profile', label: 'Profile', icon: UserCircle2 },
+    { to: '/onboarding', label: 'Profile', icon: UserCircle2 },
   ],
   [ROLES.ORGANISER]: [
     { to: '/organiser', label: 'Overview', icon: LayoutDashboard },
-    { to: '/organiser/events', label: 'Events', icon: CalendarRange },
+    { to: '/events', label: 'Events', icon: CalendarRange },
     { to: '/organiser/announcements', label: 'Updates', icon: Megaphone },
   ],
   [ROLES.ADMIN]: [
