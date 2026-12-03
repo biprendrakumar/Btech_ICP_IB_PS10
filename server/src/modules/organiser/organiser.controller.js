@@ -20,3 +20,12 @@ export async function exportCsv(req, res, next) {
     return next(err);
   }
 }
+
+export async function announce(req, res, next) {
+  try {
+    const result = await organiserService.broadcastAnnouncement(req.params.id, req.user, req.body);
+    return sendSuccess(res, 200, result, 'Announcement broadcast sent');
+  } catch (err) {
+    return next(err);
+  }
+}

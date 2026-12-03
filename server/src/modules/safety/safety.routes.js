@@ -28,6 +28,20 @@ router.delete('/blocks/:targetId', authenticate, safetyController.removeBlock);
 
 router.get('/admin/reports', authenticate, requireRole('ADMIN'), safetyController.listReports);
 router.patch(
+  '/admin/reports/:id',
+  authenticate,
+  requireRole('ADMIN'),
+  safetyController.updateReport
+);
+router.get(
+  '/admin/organisers/pending',
+  authenticate,
+  requireRole('ADMIN'),
+  safetyController.listPendingOrganisers
+);
+router.post('/admin/skills', authenticate, requireRole('ADMIN'), safetyController.createSkill);
+router.patch('/admin/skills/:id', authenticate, requireRole('ADMIN'), safetyController.updateSkill);
+router.patch(
   '/admin/users/:id/ban',
   authenticate,
   requireRole('ADMIN'),
