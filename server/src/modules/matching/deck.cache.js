@@ -1,11 +1,9 @@
-'use strict';
-
 const parsedEnvTtl = Number(process.env.DECK_CACHE_SECONDS);
 const DEFAULT_TTL_MS =
   Number.isFinite(parsedEnvTtl) && parsedEnvTtl > 0 ? parsedEnvTtl * 1000 : 600 * 1000;
 const DEFAULT_MAX_ENTRIES = 1000;
 
-function decodeCursorOffset(cursor) {
+export function decodeCursorOffset(cursor) {
   if (!cursor || typeof cursor !== 'string') return null;
   try {
     const decoded = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
@@ -18,17 +16,11 @@ function decodeCursorOffset(cursor) {
   return null;
 }
 
-function encodeCursorOffset(offset) {
+export function encodeCursorOffset(offset) {
   return Buffer.from(JSON.stringify({ offset }), 'utf8').toString('base64url');
 }
 
-/**
- * Normalizes filter values into a canonical object so equivalent queries
- * produce identical cache keys regardless of property ordering.
- * @param {object} filters
- * @returns {object}
- */
-function canonicalizeFilters(filters = {}) {
+export function canonicalizeFilters(filters = {}) {
   const skills = Array.isArray(filters.skills)
     ? [...new Set(filters.skills.map((s) => String(s).trim().toLowerCase()).filter(Boolean))].sort()
     : [];
@@ -78,20 +70,12 @@ function canonicalizeFilters(filters = {}) {
   };
 }
 
-/**
- * Builds a deterministic cache key scoped by userId, eventId, and filters.
- * @param {{ userId: string, eventId: string, filters?: object }} params
- * @returns {string}
- */
-function buildDeckCacheKey({ userId, eventId, filters = {} }) {
+export function buildDeckCacheKey({ userId, eventId, filters = {} }) {
   const canonical = canonicalizeFilters(filters);
   return `deck:${String(userId)}:${String(eventId)}:${JSON.stringify(canonical)}`;
 }
 
-class MatchingDeckCache {
-  /**
-   * @param {{ ttlMs?: number, maxEntries?: number }} options
-   */
+export class MatchingDeckCache {
   constructor({ ttlMs = DEFAULT_TTL_MS, maxEntries = DEFAULT_MAX_ENTRIES } = {}) {
     this.ttlMs = ttlMs;
     this.maxEntries = maxEntries;
@@ -183,13 +167,4 @@ class MatchingDeckCache {
   }
 }
 
-const matchingCache = new MatchingDeckCache();
-
-module.exports = {
-  MatchingDeckCache,
-  matchingCache,
-  canonicalizeFilters,
-  buildDeckCacheKey,
-  decodeCursorOffset,
-  encodeCursorOffset,
-};
+export const matchingCache = new MatchingDeckCache();

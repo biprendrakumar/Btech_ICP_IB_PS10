@@ -1,16 +1,11 @@
-'use strict';
-
-const matchingService = require('./matching.service');
-const matchingScoring = require('./matching.scoring');
-const { matchingCache, MatchingDeckCache, buildDeckCacheKey } = require('./matching.cache');
-
-module.exports = {
-  get matchingRouter() {
-    return require('./matching.routes');
-  },
-  matchingService,
-  matchingScoring,
-  matchingCache,
+export * as score from './score.js';
+export * as deckService from './deck.service.js';
+export * as deckController from './deck.controller.js';
+export {
   MatchingDeckCache,
+  matchingCache,
+  canonicalizeFilters,
   buildDeckCacheKey,
-};
+  decodeCursorOffset,
+  encodeCursorOffset,
+} from './deck.cache.js';

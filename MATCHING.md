@@ -1,7 +1,8 @@
 # TeamUp — Matching Engine Specification (`MATCHING.md`)
 
 **Owner:** Member 1 (`feature/matching`)  
-**Mount Point:** `/api/v1/events` (mounted by Member 2 in `server/src/app.js`)  
+**Module Format:** ES Modules (`"type": "module"`)  
+**Mount Point:** `app.use('/api/v1/events', authenticate, matchingRouter)` in `server/src/app.js` (loads `./modules/matching/deck.routes.js`)  
 **Endpoint:** `GET /api/v1/events/:id/deck`
 
 ---
@@ -14,9 +15,9 @@ The matching engine strictly separates **`compatibilityScore`** (also exposed as
 
 | Component | Weight | Formula | Empty / Missing Handling |
 | :--- | :---: | :--- | :--- |
-| **Complementarity** | **40** | `avg(covered(A.needs, B.roles), covered(B.needs, A.roles))` | `0` if a set has no covered roles; team cards use share of `team.openRoles` covered by `viewer.roles` |
+| **Complementarity** | **40** | `avg(covered(A.lookingForRoles, B.roles), covered(B.lookingForRoles, A.roles))` | `0` if a set has no covered roles; team cards use share of `team.openRoles` covered by `viewer.roles` |
 | **Interests** | **20** | `Jaccard(A.interests, B.interests) = \|A ∩ B\| / \|A ∪ B\|` | **`0` safely** if either interest set is empty |
-| **Availability** | **20** | `\|A.slots ∩ B.slots\| / \|A.slots ∪ B.slots\|` | **`0` safely** if either availability set is empty (also down-ranked in `rankingScore`) |
+| **Availability** | **20** | `\|A.slots ∩ B.slots\| / \|A.slots ∪ B.slots\|` (reads `availability.slots`) | **`0` safely** if either availability set is empty (also down-ranked in `rankingScore`) |
 | **Experience** | **10** | `1 - \|A.level - B.level\| / 4` (`experienceLevel` 1–4) | `0.5` neutral if experience level is missing on either side |
 | **Proximity** | **10** | `sameCollege ? 1.0 : sameCity ? 0.6 : 0.3` | `0.3` fallback if college/city metadata is missing |
 
@@ -25,13 +26,13 @@ rawScore           = 40*complement + 20*interests + 20*availability + 10*experie
 compatibilityScore = Math.round(rawScore)   // 0..100 integer for badge display
 ```
 
-**Invariant (Correction Addendum §3):** `activityBoost`, `repeatedViewPenalty`, and `noAvailabilityPenalty` modify **`rankingScore` only** — they never mutate `compatibilityScore` or `why` / `breakdown`.
+**Invariant (Correction Addendum §3):** `activityBoost`, `repeatedViewPenalty`, and `noAvailabilityPenalty` modify **`rankingScore` only** — they never mutate `compatibilityScore`, `score`, `why`, or `breakdown`.
 
 ### 1.2 Team Card Evaluation (PS10 + Correction Addendum §3)
 
-For a `TEAM` candidate:
+For a `TEAM` candidate (`status: 'OPEN'` and `members.length < maxSize`):
 - **Complementarity (40):** Share of `team.openRoles` covered by `viewer.roles` (`|openRoles ∩ viewer.roles| / |openRoles|`).
-- **Interests (20), Availability (20), Experience (10), Proximity (10):** Computed across **all existing team members** (resolved via `TeamMembership` + `User`, falling back to `captain` only if no `TeamMembership` rows exist) and averaged cleanly.
+- **Interests (20), Availability (20), Experience (10), Proximity (10):** Computed across **all existing team members** (resolved via `TeamMembership` + `Team.members`) and averaged cleanly.
 
 ### 1.3 Re-Ranking (`rankingScore`)
 
@@ -40,7 +41,7 @@ rankingScore = round2(rawScore + activityBoost - repeatedViewPenalty - noAvailab
 ```
 
 - **`activityBoost`:** `+3` if active within 24 hours (`lastActiveAt` < 24h), `0` otherwise.
-- **`repeatedViewPenalty`:** Profiles shown **`> 3` times** without action are penalized (`min(viewCount - 3, 3) * 4`, capped at `-12`). Profiles re-surfacing after a 7-day `PASS` cooldown also carry prior view history.
+- **`repeatedViewPenalty`:** Profiles shown **`> 3` times** without action are penalized (`min(viewCount - 3, 3) * 4`, capped at `-12`).
 - **`noAvailabilityPenalty`:** `-5` when `availability === 0` (zero overlap down-ranked per PS10 §12).
 
 ---
@@ -48,8 +49,8 @@ rankingScore = round2(rawScore + activityBoost - repeatedViewPenalty - noAvailab
 ## 2. Three Worked Examples
 
 ### Example 1 — Aman → Sara (PS10 Canonical Walkthrough)
-- **Aman:** `roles: [FRONTEND]`, `needs/lookingForRoles: [BACKEND, DESIGN]`, `interests: [AI, EdTech]`, `availability: [evenings, weekends]`, `experienceLevel: 2`, `college: "GLA"`
-- **Sara:** `roles: [BACKEND]`, `needs/lookingForRoles: [FRONTEND]`, `interests: [AI, HealthTech]`, `availability: [evenings]`, `experienceLevel: 3`, `college: "GLA"`
+- **Aman:** `roles: ['FRONTEND']`, `lookingForRoles: ['BACKEND', 'DESIGN']`, `interests: ['AI', 'EdTech']`, `availability: { slots: ['evenings', 'weekends'], mode: 'FLEXIBLE' }`, `experienceLevel: 2`, `college: 'IIT Delhi'`
+- **Sara:** `roles: ['BACKEND']`, `lookingForRoles: ['FRONTEND']`, `interests: ['AI', 'HealthTech']`, `availability: { slots: ['evenings'], mode: 'FLEXIBLE' }`, `experienceLevel: 3`, `college: 'IIT Delhi'`
 - **Calculation:**
   - `complementarity`: `avg(1/2, 1/1) = 0.75` → **30.0**
   - `interests`: `|{AI}| / |{AI, EdTech, HealthTech}| = 1/3` → **6.7**
@@ -57,22 +58,22 @@ rankingScore = round2(rawScore + activityBoost - repeatedViewPenalty - noAvailab
   - `experience`: `1 - |2 - 3| / 4 = 0.75` → **7.5**
   - `proximity`: same college → `1.0` → **10.0**
   - **Total:** `64.2` → **`score: 64`**
-  - **Reasons:** `["Covers your BACKEND need", "You cover his/her FRONTEND need", "Both into AI", "Shared availability: evenings"]`
+  - **Reasons:** `["Covers your BACKEND need", "You cover their FRONTEND need", "Shared interests: ai", "Overlapping availability (1 slot)", "Same college"]`
 
 ### Example 2 — Same-Role Overlap Without Need Match (Frontend → Frontend)
-- **Viewer (Riya):** `roles: [FRONTEND]`, `needs: [BACKEND]`, `interests: [Web3]`, `availability: [WEEKDAY_EVE]`, `experienceLevel: 2`, `city: "Delhi"`
-- **Candidate (Kabir):** `roles: [FRONTEND]`, `needs: [ML]`, `interests: []`, `availability: [WEEKEND_DAY]`, `experienceLevel: 4`, `city: "Delhi"`
+- **Viewer (Riya):** `roles: ['FRONTEND']`, `lookingForRoles: ['BACKEND']`, `interests: ['Web3']`, `availability: { slots: ['evenings'], mode: 'HYBRID' }`, `experienceLevel: 2`, `city: 'New Delhi'`
+- **Candidate (Kabir):** `roles: ['FRONTEND']`, `lookingForRoles: ['ML']`, `interests: []`, `availability: { slots: ['weekends'], mode: 'HYBRID' }`, `experienceLevel: 4`, `city: 'New Delhi'`
 - **Calculation:**
   - `complementarity`: `avg(0/1, 0/1) = 0` → **0.0**
   - `interests`: empty set on Kabir → safely `0` → **0.0**
-  - `availability`: disjoint slots → `0` → **0.0** (also receives `-5` down-rank in `rankingScore`)
+  - `availability`: disjoint slots → `0` → **0.0** (receives `-5` down-rank in `rankingScore`)
   - `experience`: `1 - |2 - 4| / 4 = 0.5` → **5.0**
   - `proximity`: same city → `0.6` → **6.0**
   - **Total:** `11.0` → **`score: 11`** (`rankingScore: 6` after zero-availability down-rank)
 
 ### Example 3 — Builder → Open Team (`ChaiOps`)
-- **Builder (Nidhi):** `roles: [DESIGN]`, `skills: [{ name: "Figma", level: 5 }]`, `interests: [AI, HealthTech]`, `availability: [WEEKDAY_EVE]`, `experienceLevel: 3`, `college: "GLA"`
-- **Team (`ChaiOps`):** `openRoles: [DESIGN]`, members: Aman (`AI, EdTech`, `[WEEKDAY_EVE, WEEKEND_DAY]`, level `2`, `"GLA"`) & Sara (`AI, HealthTech`, `[WEEKDAY_EVE]`, level `3`, `"GLA"`)
+- **Builder (Nidhi):** `roles: ['DESIGN']`, `skills: [{ name: 'Figma', level: 5 }]`, `interests: ['AI', 'HealthTech']`, `availability: { slots: ['evenings'], mode: 'FLEXIBLE' }`, `experienceLevel: 3`, `college: 'IIT Delhi'`
+- **Team (`ChaiOps`):** `openRoles: ['DESIGN']`, `status: 'OPEN'`, members: Aman (`AI, EdTech`, `['evenings', 'weekends']`, level `2`, `'IIT Delhi'`) & Sara (`AI, HealthTech`, `['evenings']`, level `3`, `'IIT Delhi'`)
 - **Calculation:**
   - `complementarity`: Nidhi covers `1 of 1` open role (`DESIGN`) → **40.0**
   - `interests`: mean Jaccard vs Aman (`1/3`) and Sara (`1.0`) = `0.6667` → **13.3**
@@ -85,8 +86,19 @@ rankingScore = round2(rawScore + activityBoost - repeatedViewPenalty - noAvailab
 
 ## 3. Pre-Filtering, Swipe Cooldown & Pagination
 
-1. **Pre-filter:** Approved event & approved participant (`status: 'approved'`), not banned (`!isBanned`), not self, not blocked (either direction), not already matched in `eventId`, and not actively swiped (`LIKE` blocked; `PASS` blocked until `cooldownUntil` / 7 days; `UNDONE` eligible).
-2. **Team pre-filter:** `isOpen === true`, `memberCount < maxSize`, viewer not already in team, no blocked member inside team.
-3. **Top-50 & Pagination:** Up to 500 pre-filtered candidates are scored in memory, ranked deterministically (`rankingScore DESC, compatibilityScore DESC, _id ASC`), top 50 capped (configurable), cached for 10 minutes (`600s`), and paginated via `cursor` or `page`/`limit`.
-4. **Cache keys & invalidation:** Keyed by `deck:<userId>:<eventId>:<canonicalFiltersJson>`. Exported hooks `invalidateUserEventDeck(userId, eventId)`, `invalidateUserDecks(userId)`, and `invalidateEventDecks(eventId)` must be called by Member 2 on swipes, profile edits, team updates, and blocks.
-5. **Privacy:** Never return `contactLinks`, `email`, `passwordHash`, or `tokenVersion` before a mutual `Match`.
+1. **Pre-filter:** Active event participant (`EventParticipant.status === 'ACTIVE'` or in `event.participants`), not banned (`!isBanned`), not self, not blocked (either direction via `Block`), not already matched (`Match`), not in a full team (`Team.status === 'FULL'|'LOCKED'` or `members.length >= maxSize`), and not actively swiped (`LIKE`/`SUPER` blocked; `PASS` blocked for 7 days from `Swipe.lastActionAt`; `UNDONE` eligible).
+2. **Team pre-filter:** `status === 'OPEN'`, `members.length < maxSize`, viewer not already in team, no blocked member inside team.
+3. **Top-50 & Pagination:** Up to 500 pre-filtered candidates are scored in memory, sorted deterministically (`rankingScore DESC, compatibilityScore DESC, id ASC`), top 50 capped, cached for 10 minutes (`DECK_CACHE_SECONDS=600`), and paginated via `cursor` (`nextCursor`) or `page`/`limit`.
+4. **Privacy:** `sanitizeUserForDeck` strips `links`, `contactLinks`, `email`, `passwordHash`, and `tokenVersion`.
+
+---
+
+## 4. Cache Invalidation & Member 2 Integration (`hooks.js`)
+
+Member 2's `server/src/utils/hooks.js` imports `server/src/modules/matching/deck.service.js` and invokes these exported functions:
+
+- `invalidateOnSwipe(fromUserId, eventId, targetId)` — clears `(fromUserId, eventId)` deck cache.
+- `invalidateOnProfileChange(userId, eventIds)` — clears all cached decks where `userId` is viewer or scored candidate.
+- `invalidateOnBlock(blockerId, blockedId)` — clears cached decks for both `blockerId` and `blockedId`.
+- `invalidateOnEventParticipationChange(userId, eventId)` — clears user-event and event-wide caches.
+- `invalidateOnTeamChange(eventId)` — clears cached decks for `eventId`.

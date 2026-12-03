@@ -1,5 +1,3 @@
-'use strict';
-
 const EXPERIENCE_LEVEL_MAP = {
   beginner: 1,
   intermediate: 2,
@@ -10,7 +8,7 @@ const EXPERIENCE_LEVEL_MAP = {
 const MAX_EXPERIENCE_LEVEL_DIFF = 4;
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
-const WEIGHTS = {
+export const WEIGHTS = {
   complementarity: 40,
   interests: 20,
   availability: 20,
@@ -28,7 +26,7 @@ function roundScore(value, decimals = 1) {
  * @param {Iterable<string>|undefined|null} items
  * @returns {Set<string>}
  */
-function normalizeStringSet(items) {
+export function normalizeStringSet(items) {
   if (!items) return new Set();
   const result = new Set();
   for (const raw of items) {
@@ -40,11 +38,10 @@ function normalizeStringSet(items) {
 }
 
 /**
- * Normalizes skills from either string[] or [{ name, skillId, level }] into Map<name, level>.
- * @param {Array<string|{ name?: string, skillId?: string|{ name?: string }, level?: number }>|undefined|null} skills
- * @returns {Map<string, number>}
+ * Normalizes skills from string[] or [{ name, skillId, level }] into Map<name, level>.
+ * Supports Member 2's populated `skills: [{ skillId: { _id, name }, level }]`.
  */
-function normalizeSkillMap(skills) {
+export function normalizeSkillMap(skills) {
   const map = new Map();
   if (!Array.isArray(skills)) return map;
 
@@ -72,11 +69,8 @@ function normalizeSkillMap(skills) {
 /**
  * Computes Jaccard similarity in [0, 1].
  * Returns 0 safely whenever either set is empty.
- * @param {Iterable<string>|undefined|null} itemsA
- * @param {Iterable<string>|undefined|null} itemsB
- * @returns {number}
  */
-function jaccardSimilarity(itemsA, itemsB) {
+export function jaccardSimilarity(itemsA, itemsB) {
   const setA = itemsA instanceof Set ? itemsA : normalizeStringSet(itemsA);
   const setB = itemsB instanceof Set ? itemsB : normalizeStringSet(itemsB);
   if (setA.size === 0 || setB.size === 0) return 0;
@@ -90,13 +84,34 @@ function jaccardSimilarity(itemsA, itemsB) {
 }
 
 /**
- * Normalizes availability from string[] (e.g. ['WEEKDAY_EVE']) or [{ day, slots }].
- * @param {unknown} availability
- * @returns {Set<string>}
+ * Normalizes availability from Member 2's `{ slots, mode, timezone }` object,
+ * string[] (`['evenings', 'weekends']`), or `[{ day, slots }]`.
  */
-function normalizeAvailability(availability) {
+export function normalizeAvailability(availability) {
   const tokens = new Set();
   if (!availability) return tokens;
+
+  if (!Array.isArray(availability) && typeof availability === 'object') {
+    if (Array.isArray(availability.slots)) {
+      for (const slot of availability.slots) {
+        if (typeof slot === 'string' && slot.trim()) {
+          tokens.add(slot.trim().toLowerCase());
+        }
+      }
+      return tokens;
+    }
+
+    for (const [dayKey, slots] of Object.entries(availability)) {
+      const day = dayKey.trim().toLowerCase();
+      if (!day || !Array.isArray(slots)) continue;
+      for (const slot of slots) {
+        if (typeof slot === 'string' && slot.trim()) {
+          tokens.add(`${day}:${slot.trim().toLowerCase()}`);
+        }
+      }
+    }
+    return tokens;
+  }
 
   if (Array.isArray(availability)) {
     for (const entry of availability) {
@@ -117,19 +132,6 @@ function normalizeAvailability(availability) {
         }
       }
     }
-    return tokens;
-  }
-
-  if (typeof availability === 'object') {
-    for (const [dayKey, slots] of Object.entries(availability)) {
-      const day = dayKey.trim().toLowerCase();
-      if (!day || !Array.isArray(slots)) continue;
-      for (const slot of slots) {
-        if (typeof slot === 'string' && slot.trim()) {
-          tokens.add(`${day}:${slot.trim().toLowerCase()}`);
-        }
-      }
-    }
   }
 
   return tokens;
@@ -138,11 +140,8 @@ function normalizeAvailability(availability) {
 /**
  * Computes availability overlap |A ∩ B| / |A ∪ B| in [0, 1].
  * Returns 0 safely whenever either availability set is empty.
- * @param {unknown} availA
- * @param {unknown} availB
- * @returns {number}
  */
-function availabilityOverlap(availA, availB) {
+export function availabilityOverlap(availA, availB) {
   const setA = normalizeAvailability(availA);
   const setB = normalizeAvailability(availB);
   return jaccardSimilarity(setA, setB);
@@ -150,10 +149,8 @@ function availabilityOverlap(availA, availB) {
 
 /**
  * Resolves experience level on the PS10 1..4 scale.
- * @param {object|null|undefined} entity
- * @returns {number|null}
  */
-function resolveExperienceLevel(entity) {
+export function resolveExperienceLevel(entity) {
   if (!entity || typeof entity !== 'object') return null;
 
   if (typeof entity.experienceLevel === 'number' && Number.isFinite(entity.experienceLevel)) {
@@ -166,7 +163,6 @@ function resolveExperienceLevel(entity) {
     if (Number.isFinite(asNum)) return Math.min(4, Math.max(1, asNum));
   }
   if (typeof entity.experienceYears === 'number' && Number.isFinite(entity.experienceYears)) {
-    // Map years into 1..4 level smoothly if only experienceYears is provided
     if (entity.experienceYears <= 1) return 1;
     if (entity.experienceYears <= 2) return 2;
     if (entity.experienceYears <= 4) return 3;
@@ -176,27 +172,21 @@ function resolveExperienceLevel(entity) {
 }
 
 /**
- * PS10 Experience Balance Formula (Page 6 & Page 11):
+ * PS10 Experience Balance Formula:
  *   experience = 1 - |A.level - B.level| / 4
  * Returns 0.5 neutral if either level is missing.
- * @param {number|null} levelA
- * @param {number|null} levelB
- * @returns {number}
  */
-function computeExperienceScore(levelA, levelB) {
+export function computeExperienceScore(levelA, levelB) {
   if (levelA === null || levelB === null) return 0.5;
   const diff = Math.min(Math.abs(levelA - levelB), MAX_EXPERIENCE_LEVEL_DIFF);
   return 1 - diff / MAX_EXPERIENCE_LEVEL_DIFF;
 }
 
 /**
- * PS10 Proximity Formula (Page 6 & Page 11):
+ * PS10 Proximity Formula:
  *   sameCollege ? 1.0 : sameCity ? 0.6 : 0.3
- * @param {object} entityA
- * @param {object} entityB
- * @returns {{ score: number, label: 'same_college'|'same_city'|'remote' }}
  */
-function computeProximity(entityA, entityB) {
+export function computeProximity(entityA, entityB) {
   const collegeA = typeof entityA?.college === 'string' ? entityA.college.trim().toLowerCase() : '';
   const collegeB = typeof entityB?.college === 'string' ? entityB.college.trim().toLowerCase() : '';
   if (collegeA && collegeB && collegeA === collegeB) {
@@ -212,9 +202,6 @@ function computeProximity(entityA, entityB) {
   return { score: 0.3, label: 'remote' };
 }
 
-/**
- * Computes covered(needs, roles) in [0, 1] and returns matched role names.
- */
 function computeNeedCoverage(needs, roles) {
   const needSet = normalizeStringSet(needs);
   const roleSet = normalizeStringSet(roles);
@@ -287,10 +274,8 @@ function buildIndividualReasons({
 
 /**
  * Computes pure compatibility score & PS10 "why" breakdown between two builders.
- * @param {object} viewer
- * @param {object} candidate
  */
-function computeIndividualCompatibility(viewer, candidate) {
+export function computeIndividualCompatibility(viewer, candidate) {
   const viewerRoles = getUserRoles(viewer);
   const viewerNeeds = getUserNeeds(viewer);
   const candidateRoles = getUserRoles(candidate);
@@ -369,11 +354,8 @@ function computeIndividualCompatibility(viewer, candidate) {
 /**
  * Computes pure compatibility score & breakdown between a builder and a team,
  * evaluating team.openRoles AND all existing team members (Addendum §3 + PS10).
- * @param {object} viewer
- * @param {object} team
- * @param {object[]} teamMembers
  */
-function computeTeamCompatibility(viewer, team, teamMembers = []) {
+export function computeTeamCompatibility(viewer, team, teamMembers = []) {
   const members = Array.isArray(teamMembers) ? teamMembers.filter(Boolean) : [];
   const viewerRoles = getUserRoles(viewer);
   const covOpenRoles = computeNeedCoverage(team.openRoles, viewerRoles);
@@ -454,30 +436,20 @@ function computeTeamCompatibility(viewer, team, teamMembers = []) {
   };
 }
 
-/**
- * Small boost (+3) for candidates active within the last 24h (PS10 §12).
- */
-function computeActivityBoost(lastActiveAt, now = new Date()) {
+export function computeActivityBoost(lastActiveAt, now = new Date()) {
   if (!lastActiveAt) return 0;
   const ts = new Date(lastActiveAt).getTime();
   if (!Number.isFinite(ts)) return 0;
   return now.getTime() - ts <= ONE_DAY_MS ? 3 : 0;
 }
 
-/**
- * Penalises profiles shown > 3 times without action (PS10 §12).
- */
-function computeRepeatedViewPenalty(viewCount = 0) {
+export function computeRepeatedViewPenalty(viewCount = 0) {
   const safeCount = Number.isFinite(viewCount) ? Math.max(0, viewCount) : 0;
   if (safeCount <= 3) return 0;
   return Math.min(safeCount - 3, 3) * 4;
 }
 
-/**
- * Computes rankingScore separately from compatibilityScore and why breakdown.
- * Down-ranks 0-availability overlap, boosts active (< 24h), and penalises > 3 unacted views.
- */
-function computeRankingScore(rawCompatibilityScore, signals = {}) {
+export function computeRankingScore(rawCompatibilityScore, signals = {}) {
   const activityBoost = computeActivityBoost(signals.lastActiveAt, signals.now);
   const repeatedViewPenalty = computeRepeatedViewPenalty(signals.viewCount);
   const noAvailabilityPenalty = signals.availabilityRatio === 0 ? 5 : 0;
@@ -497,19 +469,4 @@ function computeRankingScore(rawCompatibilityScore, signals = {}) {
   };
 }
 
-module.exports = {
-  WEIGHTS,
-  normalizeStringSet,
-  normalizeSkillMap,
-  jaccardSimilarity,
-  normalizeAvailability,
-  availabilityOverlap,
-  resolveExperienceLevel,
-  computeExperienceScore,
-  computeProximity,
-  computeIndividualCompatibility,
-  computeTeamCompatibility,
-  computeActivityBoost,
-  computeRepeatedViewPenalty,
-  computeRankingScore,
-};
+export { computeIndividualCompatibility as scorePair, computeTeamCompatibility as scoreTeam };

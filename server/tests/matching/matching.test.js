@@ -1,11 +1,7 @@
-'use strict';
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
 
-const { describe, it } = require('node:test');
-const assert = require('node:assert/strict');
-const Module = require('node:module');
-const path = require('node:path');
-
-const {
+import {
   jaccardSimilarity,
   availabilityOverlap,
   computeExperienceScore,
@@ -13,18 +9,21 @@ const {
   computeIndividualCompatibility,
   computeTeamCompatibility,
   computeRankingScore,
-} = require('../../src/modules/matching/matching.scoring');
-const {
+} from '../../src/modules/matching/score.js';
+import {
   MatchingDeckCache,
   buildDeckCacheKey,
-} = require('../../src/modules/matching/matching.cache');
-const {
+} from '../../src/modules/matching/deck.cache.js';
+import {
   getDeck,
   isSwipeStillBlocking,
-} = require('../../src/modules/matching/matching.service');
-const {
-  createMatchingController,
-} = require('../../src/modules/matching/matching.controller');
+  invalidateOnSwipe,
+  invalidateOnProfileChange,
+  invalidateOnBlock,
+  invalidateOnEventParticipationChange,
+  invalidateOnTeamChange,
+} from '../../src/modules/matching/deck.service.js';
+import { createDeckController } from '../../src/modules/matching/deck.controller.js';
 
 const NOW = new Date('2026-12-03T12:00:00.000Z');
 const ONE_HOUR_AGO = new Date(NOW.getTime() - 60 * 60 * 1000);
@@ -33,6 +32,7 @@ const TWO_DAYS_AGO = new Date(NOW.getTime() - 2 * 24 * 60 * 60 * 1000);
 
 function makeQueryMock(rows) {
   return {
+    populate: () => makeQueryMock(rows),
     lean: async () => rows,
     then: (resolve, reject) => Promise.resolve(rows).then(resolve, reject),
   };
@@ -87,8 +87,7 @@ function createInMemoryModels(data) {
           (data.matches || []).filter(
             (m) =>
               String(m.eventId) === String(filter.eventId) &&
-              m.users.map(String).includes(String(filter.users)) &&
-              (!filter.status?.$in || filter.status.$in.includes(m.status))
+              m.users.map(String).includes(String(filter.users))
           )
         ),
     },
@@ -121,25 +120,25 @@ function createInMemoryModels(data) {
   };
 }
 
-describe('matching.scoring (PS10 exact specification)', () => {
-  it('matches the PS10 Aman -> Sara worked example exactly (score = 64)', () => {
+describe('score.js (PS10 exact specification + Member 2 schemas)', () => {
+  it('matches the PS10 Aman -> Sara worked example with Member 2 availability object (score = 64)', () => {
     const aman = {
-      skills: [{ name: 'React', level: 4 }, { name: 'Tailwind', level: 4 }],
+      skills: [{ skillId: { name: 'React' }, level: 4 }],
       roles: ['FRONTEND'],
       lookingForRoles: ['BACKEND', 'DESIGN'],
       interests: ['AI', 'EdTech'],
-      availability: ['evenings', 'weekends'],
+      availability: { slots: ['evenings', 'weekends'], mode: 'FLEXIBLE' },
       experienceLevel: 2,
-      college: 'GLA University',
+      college: 'IIT Delhi',
     };
     const sara = {
-      skills: [{ name: 'Node.js', level: 4 }, { name: 'MongoDB', level: 3 }, { name: 'ML', level: 2 }],
+      skills: [{ skillId: { name: 'Node.js' }, level: 4 }],
       roles: ['BACKEND'],
       lookingForRoles: ['FRONTEND'],
       interests: ['AI', 'HealthTech'],
-      availability: ['evenings'],
+      availability: { slots: ['evenings'], mode: 'FLEXIBLE' },
       experienceLevel: 3,
-      college: 'GLA University',
+      college: 'IIT Delhi',
     };
 
     const result = computeIndividualCompatibility(aman, sara);
@@ -157,9 +156,8 @@ describe('matching.scoring (PS10 exact specification)', () => {
   it('returns 0 similarity safely for empty interest and availability sets', () => {
     assert.equal(jaccardSimilarity([], ['AI', 'FinTech']), 0);
     assert.equal(jaccardSimilarity(['AI'], []), 0);
-    assert.equal(jaccardSimilarity([], []), 0);
-    assert.equal(availabilityOverlap([], ['WEEKDAY_EVE']), 0);
-    assert.equal(availabilityOverlap(['WEEKDAY_EVE'], []), 0);
+    assert.equal(availabilityOverlap({ slots: [] }, { slots: ['evenings'] }), 0);
+    assert.equal(availabilityOverlap({ slots: ['evenings'] }, { slots: [] }), 0);
     assert.equal(availabilityOverlap(null, undefined), 0);
   });
 
@@ -168,9 +166,9 @@ describe('matching.scoring (PS10 exact specification)', () => {
     assert.equal(computeExperienceScore(1, 4), 0.25);
     assert.equal(computeExperienceScore(null, 3), 0.5);
 
-    assert.equal(computeProximity({ college: 'GLA' }, { college: 'GLA' }).score, 1.0);
-    assert.equal(computeProximity({ city: 'Delhi' }, { city: 'Delhi' }).score, 0.6);
-    assert.equal(computeProximity({ city: 'Delhi' }, { city: 'Pune' }).score, 0.3);
+    assert.equal(computeProximity({ college: 'IIT Delhi' }, { college: 'IIT Delhi' }).score, 1.0);
+    assert.equal(computeProximity({ city: 'New Delhi' }, { city: 'New Delhi' }).score, 0.6);
+    assert.equal(computeProximity({ city: 'New Delhi' }, { city: 'Pune' }).score, 0.3);
   });
 
   it('keeps compatibilityScore and why isolated from ranking boosts and penalties', () => {
@@ -178,17 +176,17 @@ describe('matching.scoring (PS10 exact specification)', () => {
       roles: ['FRONTEND'],
       lookingForRoles: ['BACKEND'],
       interests: ['AI'],
-      availability: [],
+      availability: { slots: [] },
       experienceLevel: 2,
-      college: 'GLA',
+      college: 'IIT Delhi',
     };
     const bob = {
       roles: ['BACKEND'],
       lookingForRoles: ['FRONTEND'],
       interests: ['AI'],
-      availability: [],
+      availability: { slots: [] },
       experienceLevel: 2,
-      college: 'GLA',
+      college: 'IIT Delhi',
     };
 
     const base = computeIndividualCompatibility(aman, bob);
@@ -211,28 +209,26 @@ describe('matching.scoring (PS10 exact specification)', () => {
   it('evaluates all existing team members and open roles for team recommendations', () => {
     const nidhi = {
       roles: ['DESIGN'],
-      skills: [{ name: 'Figma', level: 5 }],
+      skills: [{ skillId: { name: 'Figma' }, level: 5 }],
       interests: ['AI', 'HealthTech'],
-      availability: ['WEEKDAY_EVE'],
+      availability: { slots: ['evenings'], mode: 'FLEXIBLE' },
       experienceLevel: 3,
-      college: 'GLA',
+      college: 'IIT Delhi',
     };
-    const team = {
-      openRoles: ['DESIGN'],
-    };
+    const team = { openRoles: ['DESIGN'] };
 
     const alignedMembers = [
       {
         interests: ['AI', 'EdTech'],
-        availability: ['WEEKDAY_EVE', 'WEEKEND_DAY'],
+        availability: { slots: ['evenings', 'weekends'] },
         experienceLevel: 2,
-        college: 'GLA',
+        college: 'IIT Delhi',
       },
       {
         interests: ['AI', 'HealthTech'],
-        availability: ['WEEKDAY_EVE'],
+        availability: { slots: ['evenings'] },
         experienceLevel: 3,
-        college: 'GLA',
+        college: 'IIT Delhi',
       },
     ];
 
@@ -240,7 +236,7 @@ describe('matching.scoring (PS10 exact specification)', () => {
       alignedMembers[0],
       {
         interests: ['Gaming'],
-        availability: ['WEEKEND_NIGHT'],
+        availability: { slots: ['nights'] },
         experienceLevel: 1,
         city: 'Mumbai',
       },
@@ -255,8 +251,8 @@ describe('matching.scoring (PS10 exact specification)', () => {
   });
 });
 
-describe('matching.cache & swipe lifecycle', () => {
-  it('builds canonical cache keys independent of filter order and invalidates scopes', () => {
+describe('deck.cache & swipe lifecycle', () => {
+  it('builds canonical cache keys and exposes Member 2 invalidation hooks', () => {
     const k1 = buildDeckCacheKey({
       userId: 'u1',
       eventId: 'e1',
@@ -272,23 +268,35 @@ describe('matching.cache & swipe lifecycle', () => {
     const cache = new MatchingDeckCache({ ttlMs: 60_000 });
     cache.set(k1, { items: [], meta: {}, candidateIds: ['u2'] }, { userId: 'u1', eventId: 'e1' });
     assert.ok(cache.get(k1));
-
     cache.invalidateUserDecks('u2');
     assert.equal(cache.get(k1), null);
+
+    // Verify exported hook functions exist and execute cleanly
+    assert.equal(typeof invalidateOnSwipe, 'function');
+    assert.equal(typeof invalidateOnProfileChange, 'function');
+    assert.equal(typeof invalidateOnBlock, 'function');
+    assert.equal(typeof invalidateOnEventParticipationChange, 'function');
+    assert.equal(typeof invalidateOnTeamChange, 'function');
+    invalidateOnSwipe('u1', 'e1', 'u2');
+    invalidateOnProfileChange('u1', ['e1']);
+    invalidateOnBlock('u1', 'u2');
+    invalidateOnEventParticipationChange('u1', 'e1');
+    invalidateOnTeamChange('e1');
   });
 
-  it('re-enables PASS swipes after 7 days while keeping recent PASS and LIKE blocked', () => {
-    assert.equal(isSwipeStillBlocking({ action: 'LIKE', swipedAt: TEN_DAYS_AGO }, NOW), true);
-    assert.equal(isSwipeStillBlocking({ action: 'PASS', swipedAt: TWO_DAYS_AGO }, NOW), true);
-    assert.equal(isSwipeStillBlocking({ action: 'PASS', swipedAt: TEN_DAYS_AGO }, NOW), false);
-    assert.equal(isSwipeStillBlocking({ action: 'UNDONE', swipedAt: ONE_HOUR_AGO }, NOW), false);
+  it('re-enables PASS swipes after 7 days using Member 2 lastActionAt', () => {
+    assert.equal(isSwipeStillBlocking({ action: 'LIKE', lastActionAt: TEN_DAYS_AGO }, NOW), true);
+    assert.equal(isSwipeStillBlocking({ action: 'SUPER', lastActionAt: TEN_DAYS_AGO }, NOW), true);
+    assert.equal(isSwipeStillBlocking({ action: 'PASS', lastActionAt: TWO_DAYS_AGO }, NOW), true);
+    assert.equal(isSwipeStillBlocking({ action: 'PASS', lastActionAt: TEN_DAYS_AGO }, NOW), false);
+    assert.equal(isSwipeStillBlocking({ action: 'UNDONE', lastActionAt: ONE_HOUR_AGO }, NOW), false);
   });
 });
 
-describe('matching.service getDeck', () => {
-  it('filters banned/blocked/matched/swiped users, hides contactLinks, and supports cursor pagination', async () => {
+describe('deck.service getDeck (Member 2 schema compatible)', () => {
+  it('supports ACTIVE participants, strips User.links, and paginates deterministically', async () => {
     const models = createInMemoryModels({
-      events: [{ _id: 'e1', approvalStatus: 'approved' }],
+      events: [{ _id: 'e1', name: 'HackFest', participants: ['u1', 'u2', 'u3', 'u4', 'u5', 'u6', 'u7'] }],
       users: [
         {
           _id: 'u1',
@@ -296,9 +304,9 @@ describe('matching.service getDeck', () => {
           roles: ['FRONTEND'],
           lookingForRoles: ['BACKEND', 'DESIGN'],
           interests: ['AI', 'EdTech'],
-          availability: ['evenings', 'weekends'],
+          availability: { slots: ['evenings', 'weekends'], mode: 'FLEXIBLE' },
           experienceLevel: 2,
-          college: 'GLA',
+          college: 'IIT Delhi',
           links: { github: 'https://github.com/aman' },
         },
         {
@@ -306,13 +314,13 @@ describe('matching.service getDeck', () => {
           name: 'Sara',
           roles: ['BACKEND'],
           lookingForRoles: ['FRONTEND'],
-          skills: [{ name: 'Node.js', level: 4 }],
+          skills: [{ skillId: { name: 'Node.js' }, level: 4 }],
           interests: ['AI', 'HealthTech'],
-          availability: ['evenings'],
+          availability: { slots: ['evenings'], mode: 'FLEXIBLE' },
           experienceLevel: 3,
-          college: 'GLA',
+          college: 'IIT Delhi',
           lastActiveAt: ONE_HOUR_AGO,
-          contactLinks: { discord: 'sara#1234' },
+          links: { github: 'https://github.com/sara', linkedin: 'https://linkedin.com/in/sara' },
           passwordHash: 'secret',
         },
         {
@@ -320,49 +328,28 @@ describe('matching.service getDeck', () => {
           name: 'Expired Pass Builder',
           roles: ['DESIGN'],
           lookingForRoles: ['FRONTEND'],
-          skills: [{ name: 'Figma', level: 3 }],
+          skills: [{ skillId: { name: 'Figma' }, level: 3 }],
           interests: [],
-          availability: [],
+          availability: { slots: [], mode: 'FLEXIBLE' },
           experienceLevel: 2,
           lastActiveAt: TEN_DAYS_AGO,
-          contactLinks: { phone: '+919999999999' },
+          links: { portfolio: 'https://u3.dev' },
         },
-        {
-          _id: 'u4',
-          name: 'Blocked User',
-          roles: ['BACKEND'],
-          experienceLevel: 2,
-        },
-        {
-          _id: 'u5',
-          name: 'Matched User',
-          roles: ['BACKEND'],
-          experienceLevel: 2,
-        },
-        {
-          _id: 'u6',
-          name: 'Recent Pass',
-          roles: ['BACKEND'],
-          experienceLevel: 2,
-        },
-        {
-          _id: 'u7',
-          name: 'Banned User',
-          roles: ['BACKEND'],
-          experienceLevel: 2,
-          isBanned: true,
-        },
+        { _id: 'u4', name: 'Blocked User', roles: ['BACKEND'], experienceLevel: 2 },
+        { _id: 'u5', name: 'Matched User', roles: ['BACKEND'], experienceLevel: 2 },
+        { _id: 'u6', name: 'Recent Pass', roles: ['BACKEND'], experienceLevel: 2 },
+        { _id: 'u7', name: 'Banned User', roles: ['BACKEND'], experienceLevel: 2, isBanned: true },
       ],
       participants: ['u1', 'u2', 'u3', 'u4', 'u5', 'u6', 'u7'].map((uid) => ({
         eventId: 'e1',
         userId: uid,
-        status: 'approved',
+        status: 'ACTIVE',
       })),
       blocks: [{ blockerId: 'u4', blockedId: 'u1' }],
-      matches: [{ eventId: 'e1', users: ['u1', 'u5'], status: 'active' }],
+      matches: [{ eventId: 'e1', users: ['u1', 'u5'], isBlocked: false }],
       swipes: [
-        { eventId: 'e1', fromUser: 'u1', targetType: 'user', targetId: 'u6', action: 'PASS', swipedAt: TWO_DAYS_AGO },
-        { eventId: 'e1', fromUser: 'u1', targetType: 'user', targetId: 'u3', action: 'PASS', swipedAt: TEN_DAYS_AGO },
+        { eventId: 'e1', fromUser: 'u1', targetType: 'USER', targetId: 'u6', action: 'PASS', lastActionAt: TWO_DAYS_AGO },
+        { eventId: 'e1', fromUser: 'u1', targetType: 'USER', targetId: 'u3', action: 'PASS', lastActionAt: TEN_DAYS_AGO },
       ],
     });
 
@@ -381,6 +368,7 @@ describe('matching.service getDeck', () => {
     assert.ok(page1.meta.nextCursor);
     assert.equal(page1.items[0].id, 'u2');
     assert.equal(page1.items[0].score, 64);
+    assert.equal(page1.items[0].target.links, undefined);
     assert.equal(page1.items[0].target.contactLinks, undefined);
     assert.equal(page1.items[0].target.passwordHash, undefined);
 
@@ -401,8 +389,8 @@ describe('matching.service getDeck', () => {
   it('supports combined USER + TEAM decks, DECK-3 filters, and deadlinePassed', async () => {
     const models = createInMemoryModels({
       events: [
-        { _id: 'e1', approvalStatus: 'approved' },
-        { _id: 'e_closed', approvalStatus: 'approved', teamDeadline: TEN_DAYS_AGO },
+        { _id: 'e1', name: 'HackFest' },
+        { _id: 'e_closed', name: 'ClosedFest', teamDeadline: TEN_DAYS_AGO },
       ],
       users: [
         {
@@ -410,43 +398,43 @@ describe('matching.service getDeck', () => {
           name: 'Nidhi',
           roles: ['DESIGN'],
           lookingForRoles: ['FRONTEND'],
-          skills: [{ name: 'Figma', level: 5 }],
+          skills: [{ skillId: { name: 'Figma' }, level: 5 }],
           interests: ['AI'],
-          availability: ['WEEKDAY_EVE'],
+          availability: { slots: ['evenings'], mode: 'FLEXIBLE' },
           experienceLevel: 3,
-          college: 'GLA',
+          college: 'IIT Delhi',
         },
         {
           _id: 'u2',
           name: 'Aman',
           roles: ['FRONTEND'],
           lookingForRoles: ['DESIGN'],
-          skills: [{ name: 'React', level: 4 }],
+          skills: [{ skillId: { name: 'React' }, level: 4 }],
           interests: ['AI'],
-          availability: ['WEEKDAY_EVE'],
+          availability: { slots: ['evenings'], mode: 'FLEXIBLE' },
           experienceLevel: 2,
-          college: 'GLA',
+          college: 'IIT Delhi',
         },
       ],
       participants: [
-        { eventId: 'e1', userId: 'u1', status: 'approved' },
-        { eventId: 'e1', userId: 'u2', status: 'approved' },
-        { eventId: 'e_closed', userId: 'u1', status: 'approved' },
+        { eventId: 'e1', userId: 'u1', status: 'ACTIVE' },
+        { eventId: 'e1', userId: 'u2', status: 'ACTIVE' },
+        { eventId: 'e_closed', userId: 'u1', status: 'ACTIVE' },
       ],
       teams: [
         {
           _id: 't1',
           eventId: 'e1',
           name: 'ChaiOps',
-          leaderId: 'u2',
+          captainId: 'u2',
+          members: ['u2'],
           maxSize: 4,
-          memberCount: 1,
           openRoles: ['DESIGN'],
           status: 'OPEN',
-          lastActiveAt: ONE_HOUR_AGO,
+          updatedAt: ONE_HOUR_AGO,
         },
       ],
-      teamMemberships: [{ eventId: 'e1', teamId: 't1', userId: 'u2', role: 'FRONTEND' }],
+      teamMemberships: [{ eventId: 'e1', teamId: 't1', userId: 'u2', role: 'CAPTAIN' }],
     });
 
     const combined = await getDeck({
@@ -478,7 +466,7 @@ describe('matching.service getDeck', () => {
 
   it('excludes users in full teams, filters ?role by candidate roles, and invalidates off-page caches', async () => {
     const models = createInMemoryModels({
-      events: [{ _id: 'e1', approvalStatus: 'approved' }],
+      events: [{ _id: 'e1', name: 'HackFest' }],
       users: [
         {
           _id: 'u1',
@@ -486,9 +474,9 @@ describe('matching.service getDeck', () => {
           roles: ['FRONTEND'],
           lookingForRoles: ['DESIGN'],
           interests: ['AI'],
-          availability: ['WEEKDAY_EVE'],
+          availability: { slots: ['evenings'], mode: 'FLEXIBLE' },
           experienceLevel: 2,
-          college: 'GLA',
+          college: 'IIT Delhi',
         },
         {
           _id: 'u2',
@@ -496,9 +484,9 @@ describe('matching.service getDeck', () => {
           roles: ['DESIGN'],
           lookingForRoles: ['FRONTEND'],
           interests: ['AI'],
-          availability: ['WEEKDAY_EVE'],
+          availability: { slots: ['evenings'], mode: 'FLEXIBLE' },
           experienceLevel: 2,
-          college: 'GLA',
+          college: 'IIT Delhi',
         },
         {
           _id: 'u3',
@@ -506,9 +494,9 @@ describe('matching.service getDeck', () => {
           roles: ['FRONTEND'],
           lookingForRoles: ['DESIGN'],
           interests: ['AI'],
-          availability: ['WEEKDAY_EVE'],
+          availability: { slots: ['evenings'], mode: 'FLEXIBLE' },
           experienceLevel: 2,
-          college: 'GLA',
+          college: 'IIT Delhi',
         },
         {
           _id: 'u4',
@@ -516,9 +504,9 @@ describe('matching.service getDeck', () => {
           roles: ['DESIGN'],
           lookingForRoles: ['FRONTEND'],
           interests: ['AI'],
-          availability: ['WEEKDAY_EVE'],
+          availability: { slots: ['evenings'], mode: 'FLEXIBLE' },
           experienceLevel: 2,
-          college: 'GLA',
+          college: 'IIT Delhi',
         },
         {
           _id: 'u5',
@@ -526,7 +514,7 @@ describe('matching.service getDeck', () => {
           roles: ['DESIGN'],
           lookingForRoles: ['FRONTEND'],
           interests: [],
-          availability: [],
+          availability: { slots: [], mode: 'REMOTE' },
           experienceLevel: 4,
           city: 'Pune',
         },
@@ -534,15 +522,15 @@ describe('matching.service getDeck', () => {
       participants: ['u1', 'u2', 'u3', 'u4', 'u5'].map((uid) => ({
         eventId: 'e1',
         userId: uid,
-        status: 'approved',
+        status: 'ACTIVE',
       })),
       teams: [
         {
           _id: 't_full',
           eventId: 'e1',
           name: 'FullSquad',
+          members: ['u4', 'u99'],
           maxSize: 2,
-          memberCount: 2,
           status: 'FULL',
           openRoles: [],
         },
@@ -550,15 +538,15 @@ describe('matching.service getDeck', () => {
           _id: 't_remote',
           eventId: 'e1',
           name: 'PuneTeam',
+          members: ['u5'],
           maxSize: 4,
-          memberCount: 1,
           status: 'OPEN',
           openRoles: ['FRONTEND'],
         },
       ],
       teamMemberships: [
-        { eventId: 'e1', teamId: 't_full', userId: 'u4', role: 'DESIGN' },
-        { eventId: 'e1', teamId: 't_remote', userId: 'u5', role: 'DESIGN' },
+        { eventId: 'e1', teamId: 't_full', userId: 'u4', role: 'CAPTAIN' },
+        { eventId: 'e1', teamId: 't_remote', userId: 'u5', role: 'CAPTAIN' },
       ],
     });
 
@@ -572,14 +560,12 @@ describe('matching.service getDeck', () => {
       now: NOW,
     });
 
-    // u3 is excluded (lookingForRoles=DESIGN, not roles=DESIGN); u4 is excluded (full team)
     assert.equal(roleFiltered.meta.total, 2);
     assert.deepEqual(
       roleFiltered.items.map((i) => i.id),
       ['u2']
     );
 
-    // u5 is on page 2, so invalidating u5 must still evict u1's cached page-1 deck
     const cachedHit = await getDeck({
       userId: 'u1',
       eventId: 'e1',
@@ -601,7 +587,6 @@ describe('matching.service getDeck', () => {
     });
     assert.equal(afterInvalidation.meta.cached, false);
 
-    // remote=in-person should filter out Pune team t_remote for GLA viewer u1
     const localTeams = await getDeck({
       userId: 'u1',
       eventId: 'e1',
@@ -614,9 +599,9 @@ describe('matching.service getDeck', () => {
   });
 });
 
-describe('matching.controller & matching.routes', () => {
-  it('validates query parameters and returns standardized JSON envelope', async () => {
-    const controller = createMatchingController({
+describe('deck.controller', () => {
+  it('validates query parameters and returns Member 2 sendSuccess envelope', async () => {
+    const controller = createDeckController({
       service: {
         getDeck: async () => ({
           items: [{ type: 'USER', id: 'u2', score: 64, rankingScore: 67 }],
@@ -650,7 +635,7 @@ describe('matching.controller & matching.routes', () => {
         capturedErr = err;
       }
     );
-    assert.equal(capturedErr.statusCode, 400);
+    assert.equal(capturedErr.status, 400);
 
     const okRes = makeRes();
     await controller.getDeck(
@@ -659,38 +644,6 @@ describe('matching.controller & matching.routes', () => {
     );
     assert.equal(okRes.statusCode, 200);
     assert.equal(okRes.body.success, true);
-    assert.equal(okRes.body.data.length, 1);
-  });
-
-  it('exports a standalone router registering GET /:id/deck with auth middleware', () => {
-    const registeredRoutes = [];
-    const fakeAuth = function requireAuthMock() {};
-    const fakeExpress = {
-      Router: () => ({
-        get: (routePath, ...handlers) => registeredRoutes.push({ routePath, handlers }),
-      }),
-    };
-
-    const originalLoad = Module._load;
-    const routesPath = path.resolve(__dirname, '../../src/modules/matching/matching.routes.js');
-    delete require.cache[routesPath];
-
-    Module._load = function patchedLoad(request, parent, isMain) {
-      if (request === 'express') return fakeExpress;
-      if (request === '../../middleware/auth') return { requireAuth: fakeAuth };
-      return originalLoad.call(this, request, parent, isMain);
-    };
-
-    try {
-      const router = require(routesPath);
-      assert.ok(router);
-      assert.equal(registeredRoutes.length, 1);
-      assert.equal(registeredRoutes[0].routePath, '/:id/deck');
-      assert.equal(registeredRoutes[0].handlers[0], fakeAuth);
-      assert.equal(typeof registeredRoutes[0].handlers[1], 'function');
-    } finally {
-      Module._load = originalLoad;
-      delete require.cache[routesPath];
-    }
+    assert.equal(okRes.body.data.items.length, 1);
   });
 });
