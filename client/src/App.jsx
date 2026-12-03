@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext.jsx';
+import { SocketProvider } from './context/SocketContext.jsx';
 import { AuthLayout } from './layouts/AuthLayout.jsx';
 import { MainLayout } from './layouts/MainLayout.jsx';
 import { EmptyState, ProtectedRoute } from './components/index.js';
@@ -13,6 +14,10 @@ import { PublicProfile } from './pages/PublicProfile.jsx';
 import { SwipeDeck } from './pages/SwipeDeck.jsx';
 import { Teams } from './pages/Teams.jsx';
 import { TeamDetail } from './pages/TeamDetail.jsx';
+import { Matches } from './pages/Matches.jsx';
+import { Chat } from './pages/Chat.jsx';
+import { OrganiserDashboard } from './pages/OrganiserDashboard.jsx';
+import { AdminDashboard } from './pages/AdminDashboard.jsx';
 import { ROLES } from './utils/constants.js';
 
 function PhasePlaceholder({ title, description }) {
@@ -26,7 +31,8 @@ function PhasePlaceholder({ title, description }) {
 export function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
+      <SocketProvider>
+        <BrowserRouter>
         <Routes>
           <Route element={<MainLayout />}>
             <Route path="/" element={<Landing />} />
@@ -93,10 +99,7 @@ export function App() {
               path="/matches"
               element={
                 <ProtectedRoute allowedRoles={[ROLES.BUILDER]}>
-                  <PhasePlaceholder
-                    title="Your Matches"
-                    description="Mutual matches and real-time chat will be enabled in the next phase."
-                  />
+                  <Matches />
                 </ProtectedRoute>
               }
             />
@@ -120,10 +123,16 @@ export function App() {
               path="/chat/:matchId"
               element={
                 <ProtectedRoute allowedRoles={[ROLES.BUILDER]}>
-                  <PhasePlaceholder
-                    title="Match Chat"
-                    description="Real-time Socket.IO chat will be enabled in Phase 4."
-                  />
+                  <Chat />
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
+              path="/org/events/:id"
+              element={
+                <ProtectedRoute allowedRoles={[ROLES.ORGANISER]}>
+                  <OrganiserDashboard />
                 </ProtectedRoute>
               }
             />
@@ -132,10 +141,7 @@ export function App() {
               path="/organiser/*"
               element={
                 <ProtectedRoute allowedRoles={[ROLES.ORGANISER]}>
-                  <PhasePlaceholder
-                    title="Organiser Workspace"
-                    description="Hackathon space management, stats, and announcements will be enabled in the next phase."
-                  />
+                  <OrganiserDashboard />
                 </ProtectedRoute>
               }
             />
@@ -144,10 +150,7 @@ export function App() {
               path="/admin/*"
               element={
                 <ProtectedRoute allowedRoles={[ROLES.ADMIN]}>
-                  <PhasePlaceholder
-                    title="Admin Console"
-                    description="Moderation, skills taxonomy, and organiser approvals will be enabled in the next phase."
-                  />
+                  <AdminDashboard />
                 </ProtectedRoute>
               }
             />
@@ -160,7 +163,8 @@ export function App() {
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-      </BrowserRouter>
+        </BrowserRouter>
+      </SocketProvider>
     </AuthProvider>
   );
 }
