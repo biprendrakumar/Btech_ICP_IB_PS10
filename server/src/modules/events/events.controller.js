@@ -3,8 +3,13 @@ import * as eventsService from './events.service.js';
 
 export async function list(req, res, next) {
   try {
-    const events = await eventsService.listEvents(req.user?._id);
-    return sendSuccess(res, 200, { events }, 'Events fetched');
+    const result = await eventsService.listEvents(req.user?._id, {
+      search: req.query.search || req.query.q || '',
+      page: req.query.page ?? null,
+      limit: req.query.limit ?? null,
+    });
+    const data = Array.isArray(result) ? { events: result } : result;
+    return sendSuccess(res, 200, data, 'Events fetched');
   } catch (err) {
     return next(err);
   }

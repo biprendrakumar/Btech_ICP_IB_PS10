@@ -5,11 +5,29 @@ import AppError from '../../utils/appError.js';
 import { isValidObjectIdString } from '../../utils/sanitize.js';
 import { triggerMatchingInvalidation } from '../../utils/hooks.js';
 
-export async function listEvents(userId = null) {
-  const events = await Event.find()
+export async function listEvents(userId = null, { search = '', page = null, limit = null } = {}) {
+  const filter = {};
+  if (typeof search === 'string' && search.trim()) {
+    const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(escaped, 'i');
+    filter.$or = [{ name: regex }, { description: regex }, { themes: regex }];
+  }
+
+  const parsedPage = page !== null && page !== undefined ? Math.max(1, Number(page) || 1) : null;
+  const parsedLimit =
+    limit !== null && limit !== undefined ? Math.min(50, Math.max(1, Number(limit) || 9)) : null;
+
+  let query = Event.find(filter)
     .populate('organiserId', 'name username photoUrl')
-    .sort({ startAt: 1 })
-    .lean();
+    .sort({ startAt: 1 });
+
+  let total = null;
+  if (parsedPage && parsedLimit) {
+    total = await Event.countDocuments(filter);
+    query = query.skip((parsedPage - 1) * parsedLimit).limit(parsedLimit);
+  }
+
+  const events = await query.lean();
 
   let userTeamMap = new Map();
   if (userId) {
@@ -21,7 +39,7 @@ export async function listEvents(userId = null) {
     }
   }
 
-  return events.map((ev) => ({
+  const mapped = events.map((ev) => ({
     ...ev,
     participantCount: Array.isArray(ev.participants) ? ev.participants.length : 0,
     isJoined: userId
@@ -29,6 +47,20 @@ export async function listEvents(userId = null) {
       : false,
     myTeam: userId ? userTeamMap.get(String(ev._id)) || null : null,
   }));
+
+  if (parsedPage && parsedLimit) {
+    return {
+      events: mapped,
+      pagination: {
+        page: parsedPage,
+        limit: parsedLimit,
+        total,
+        totalPages: total === 0 ? 0 : Math.ceil(total / parsedLimit),
+      },
+    };
+  }
+
+  return mapped;
 }
 
 export async function getEventById(eventId, userId = null) {
