@@ -205,10 +205,26 @@ export async function getTeamById(teamId) {
   if (!team) {
     throw new AppError(404, 'TEAM_NOT_FOUND', 'Team not found');
   }
-  return team;
+
+  const [pendingInvites, joinRequests] = await Promise.all([
+    Invite.find({ teamId, status: 'PENDING', expiresAt: { $gt: new Date() } })
+      .populate('toUser', 'name username photoUrl roles')
+      .sort({ createdAt: -1 })
+      .lean(),
+    JoinRequest.find({ teamId, status: 'PENDING' })
+      .populate('fromUser', 'name username photoUrl roles')
+      .sort({ createdAt: -1 })
+      .lean(),
+  ]);
+
+  return {
+    ...team,
+    pendingInvites: pendingInvites.map((inv) => ({ ...inv, user: inv.toUser })),
+    joinRequests: joinRequests.map((req) => ({ ...req, user: req.fromUser })),
+  };
 }
 
-export async function sendInvite(captainId, teamId, { toUserId, role = '' }) {
+export async function sendInvite(captainId, teamId, { toUserId, target, role = '' }) {
   if (!isValidObjectIdString(String(teamId))) {
     throw new AppError(400, 'VALIDATION_ERROR', 'Invalid team ID');
   }
@@ -219,35 +235,47 @@ export async function sendInvite(captainId, teamId, { toUserId, role = '' }) {
     throw new AppError(403, 'FORBIDDEN', 'Only the team captain can send invitations');
   }
 
-  await ensureEventReadyForTeamMutation(team.eventId, toUserId);
+  const identifier = String(toUserId || target || '').trim();
+  if (!identifier) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Target user ID or username is required');
+  }
+
+  const targetUser = isValidObjectIdString(identifier)
+    ? await User.findById(identifier).lean()
+    : await User.findOne({ username: identifier.toLowerCase() }).lean();
+
+  if (!targetUser || targetUser.isBanned) {
+    throw new AppError(404, 'USER_NOT_FOUND', 'Invited user not found');
+  }
+  const resolvedToUserId = targetUser._id;
+
+  await ensureEventReadyForTeamMutation(team.eventId, resolvedToUserId);
 
   if (team.status !== 'OPEN' || team.members.length >= team.maxSize) {
     throw new AppError(409, 'TEAM_FULL', 'Team is not accepting new members');
   }
 
-  const targetUser = await User.findById(toUserId).lean();
-  if (!targetUser || targetUser.isBanned) {
-    throw new AppError(404, 'USER_NOT_FOUND', 'Invited user not found');
-  }
-
   const blocked = await Block.exists({
     $or: [
-      { blockerId: captainId, blockedId: toUserId },
-      { blockerId: toUserId, blockedId: captainId },
+      { blockerId: captainId, blockedId: resolvedToUserId },
+      { blockerId: resolvedToUserId, blockedId: captainId },
     ],
   });
   if (blocked) {
     throw new AppError(403, 'INTERACTION_BLOCKED', 'Cannot invite this user');
   }
 
-  const existingMembership = await TeamMembership.findOne({ eventId: team.eventId, userId: toUserId }).lean();
+  const existingMembership = await TeamMembership.findOne({
+    eventId: team.eventId,
+    userId: resolvedToUserId,
+  }).lean();
   if (existingMembership) {
     throw new AppError(409, 'ALREADY_IN_TEAM', 'User is already in a team for this event');
   }
 
   const existingInvite = await Invite.findOne({
     teamId,
-    toUser: toUserId,
+    toUser: resolvedToUserId,
     status: 'PENDING',
     expiresAt: { $gt: new Date() },
   });
@@ -259,21 +287,21 @@ export async function sendInvite(captainId, teamId, { toUserId, role = '' }) {
     eventId: team.eventId,
     teamId: team._id,
     fromUser: captainId,
-    toUser: toUserId,
+    toUser: resolvedToUserId,
     role,
     status: 'PENDING',
     expiresAt: new Date(Date.now() + INVITE_TTL_MS),
   });
 
   await Notification.create({
-    userId: toUserId,
+    userId: resolvedToUserId,
     type: 'TEAM_INVITE',
     title: 'Team Invitation',
     body: `You were invited to join ${team.name}`,
     data: { inviteId: String(invite._id), teamId: String(team._id), eventId: String(team.eventId) },
   }).catch(() => {});
 
-  await triggerRealtimeEvent('team:invite', [String(toUserId)], {
+  await triggerRealtimeEvent('team:invite', [String(resolvedToUserId)], {
     invite: invite.toObject(),
     team: { id: String(team._id), name: team.name },
   });

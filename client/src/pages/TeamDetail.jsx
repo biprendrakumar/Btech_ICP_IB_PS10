@@ -165,8 +165,9 @@ export function TeamDetail() {
     : [];
 
   const currentUserId = user?._id || user?.id;
-  const captainId = team.captainId || team.captain?._id || team.captain;
-  const isCaptain = Boolean(currentUserId && captainId === currentUserId);
+  const captainId =
+    team.captainId?._id || team.captainId?.id || team.captainId || team.captain?._id || team.captain;
+  const isCaptain = Boolean(currentUserId && captainId && String(captainId) === String(currentUserId));
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-6 sm:py-8">
@@ -228,7 +229,9 @@ export function TeamDetail() {
               const memberObj = member.user || member;
               const memberId = memberObj._id || memberObj.id;
               const memberName = memberObj.name || 'Builder';
-              const memberIsCaptain = memberId === captainId;
+              const memberIsCaptain = Boolean(
+                memberId && captainId && String(memberId) === String(captainId)
+              );
 
               return (
                 <div
@@ -308,7 +311,7 @@ export function TeamDetail() {
             <div className="space-y-2.5">
               {joinRequests.map((req) => {
                 const reqId = req._id || req.id;
-                const applicant = req.user || req.applicant || {};
+                const applicant = req.user || req.applicant || req.fromUser || {};
                 return (
                   <div
                     key={reqId}
@@ -364,7 +367,11 @@ export function TeamDetail() {
             <div className="space-y-2.5">
               {pendingInvites.map((inv) => {
                 const invId = inv._id || inv.id;
-                const invitee = inv.user || inv.invitee || {};
+                const invitee = inv.user || inv.invitee || inv.toUser || {};
+                const inviteeId = invitee._id || invitee.id || inv.toUser;
+                const isInvitee = Boolean(
+                  currentUserId && inviteeId && String(inviteeId) === String(currentUserId)
+                );
                 return (
                   <div
                     key={invId}
@@ -378,23 +385,25 @@ export function TeamDetail() {
                         Status: {inv.status || 'PENDING'}
                       </p>
                     </div>
-                    <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={actionBusy}
-                        onClick={() => handleRespondInvite(invId, 'DECLINE')}
-                      >
-                        Decline
-                      </Button>
-                      <Button
-                        size="sm"
-                        disabled={actionBusy}
-                        onClick={() => handleRespondInvite(invId, 'ACCEPT')}
-                      >
-                        Accept
-                      </Button>
-                    </div>
+                    {isInvitee && (
+                      <div className="flex gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={actionBusy}
+                          onClick={() => handleRespondInvite(invId, 'DECLINE')}
+                        >
+                          Decline
+                        </Button>
+                        <Button
+                          size="sm"
+                          disabled={actionBusy}
+                          onClick={() => handleRespondInvite(invId, 'ACCEPT')}
+                        >
+                          Accept
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 );
               })}
