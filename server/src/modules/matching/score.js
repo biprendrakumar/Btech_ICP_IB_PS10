@@ -83,9 +83,30 @@ export function jaccardSimilarity(itemsA, itemsB) {
   return union === 0 ? 0 : intersection / union;
 }
 
+const AVAILABILITY_ALIASES = {
+  weekday_morn: ['mornings'],
+  weekday_aft: ['afternoons'],
+  weekday_eve: ['evenings'],
+  weekend_day: ['weekends'],
+  weekend_night: ['nights'],
+  full_time: ['mornings', 'afternoons', 'evenings', 'weekends', 'nights'],
+};
+
+function addNormalizedSlot(tokens, rawSlot) {
+  if (typeof rawSlot !== 'string') return;
+  const clean = rawSlot.trim().toLowerCase();
+  if (!clean) return;
+  const mapped = AVAILABILITY_ALIASES[clean];
+  if (mapped) {
+    for (const m of mapped) tokens.add(m);
+  } else {
+    tokens.add(clean);
+  }
+}
+
 /**
  * Normalizes availability from Member 2's `{ slots, mode, timezone }` object,
- * string[] (`['evenings', 'weekends']`), or `[{ day, slots }]`.
+ * string[] (`['evenings', 'weekends']` or `['WEEKDAY_EVE']`), or `[{ day, slots }]`.
  */
 export function normalizeAvailability(availability) {
   const tokens = new Set();
@@ -94,9 +115,7 @@ export function normalizeAvailability(availability) {
   if (!Array.isArray(availability) && typeof availability === 'object') {
     if (Array.isArray(availability.slots)) {
       for (const slot of availability.slots) {
-        if (typeof slot === 'string' && slot.trim()) {
-          tokens.add(slot.trim().toLowerCase());
-        }
+        addNormalizedSlot(tokens, slot);
       }
       return tokens;
     }
@@ -116,8 +135,7 @@ export function normalizeAvailability(availability) {
   if (Array.isArray(availability)) {
     for (const entry of availability) {
       if (typeof entry === 'string') {
-        const clean = entry.trim().toLowerCase();
-        if (clean) tokens.add(clean);
+        addNormalizedSlot(tokens, entry);
       } else if (entry && typeof entry === 'object') {
         const day = typeof entry.day === 'string' ? entry.day.trim().toLowerCase() : '';
         const slots = Array.isArray(entry.slots) ? entry.slots : [];

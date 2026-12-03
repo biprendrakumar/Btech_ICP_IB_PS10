@@ -54,3 +54,39 @@ export async function banUser(req, res, next) {
     return next(err);
   }
 }
+
+export async function updateReport(req, res, next) {
+  try {
+    const report = await safetyService.updateReportStatusAdmin(req.params.id, req.body?.status);
+    return sendSuccess(res, 200, { report }, 'Report updated');
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function listPendingOrganisers(req, res, next) {
+  try {
+    const organisers = await safetyService.listPendingOrganisersAdmin();
+    return sendSuccess(res, 200, { organisers }, 'Pending organisers fetched');
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function createSkill(req, res, next) {
+  try {
+    const skill = await safetyService.createSkillAdmin(req.body);
+    return sendSuccess(res, 201, { skill }, 'Skill created');
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function updateSkill(req, res, next) {
+  try {
+    const skill = await safetyService.updateSkillAdmin(req.params.id, req.body);
+    return sendSuccess(res, 200, { skill }, 'Skill updated');
+  } catch (err) {
+    return next(err);
+  }
+}

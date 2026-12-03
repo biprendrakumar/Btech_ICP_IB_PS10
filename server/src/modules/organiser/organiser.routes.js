@@ -11,5 +11,11 @@ router.get(
   requireApprovedOrganiser,
   organiserController.exportCsv
 );
+router.post(
+  '/events/:id/announcements',
+  authenticate,
+  requireApprovedOrganiser,
+  organiserController.announce
+);
 
 export default router;
