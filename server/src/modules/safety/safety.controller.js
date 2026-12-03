@@ -73,6 +73,15 @@ export async function listPendingOrganisers(req, res, next) {
   }
 }
 
+export async function listAdminSkills(req, res, next) {
+  try {
+    const skills = await safetyService.listSkillsAdmin();
+    return sendSuccess(res, 200, { skills }, 'Admin skills fetched');
+  } catch (err) {
+    return next(err);
+  }
+}
+
 export async function createSkill(req, res, next) {
   try {
     const skill = await safetyService.createSkillAdmin(req.body);

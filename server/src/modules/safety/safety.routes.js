@@ -2,7 +2,14 @@ import { Router } from 'express';
 import { authenticate, requireRole } from '../../middleware/auth.middleware.js';
 import { sensitiveLimiter } from '../../middleware/rateLimit.middleware.js';
 import validate from '../../middleware/validate.middleware.js';
-import { banUserSchema, createBlockSchema, createReportSchema } from './safety.schema.js';
+import {
+  banUserSchema,
+  createBlockSchema,
+  createReportSchema,
+  createSkillSchema,
+  resolveReportSchema,
+  updateSkillSchema,
+} from './safety.schema.js';
 import * as safetyController from './safety.controller.js';
 
 const router = Router();
@@ -31,6 +38,7 @@ router.patch(
   '/admin/reports/:id',
   authenticate,
   requireRole('ADMIN'),
+  validate(resolveReportSchema),
   safetyController.updateReport
 );
 router.get(
@@ -39,8 +47,21 @@ router.get(
   requireRole('ADMIN'),
   safetyController.listPendingOrganisers
 );
-router.post('/admin/skills', authenticate, requireRole('ADMIN'), safetyController.createSkill);
-router.patch('/admin/skills/:id', authenticate, requireRole('ADMIN'), safetyController.updateSkill);
+router.get('/admin/skills', authenticate, requireRole('ADMIN'), safetyController.listAdminSkills);
+router.post(
+  '/admin/skills',
+  authenticate,
+  requireRole('ADMIN'),
+  validate(createSkillSchema),
+  safetyController.createSkill
+);
+router.patch(
+  '/admin/skills/:id',
+  authenticate,
+  requireRole('ADMIN'),
+  validate(updateSkillSchema),
+  safetyController.updateSkill
+);
 router.patch(
   '/admin/users/:id/ban',
   authenticate,

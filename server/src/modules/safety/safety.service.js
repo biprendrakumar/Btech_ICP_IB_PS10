@@ -102,11 +102,16 @@ export async function listReportsAdmin(status = null) {
     throw new AppError(400, 'VALIDATION_ERROR', 'Invalid report status filter');
   }
   const filter = status ? { status } : {};
-  return Report.find(filter)
+  const reports = await Report.find(filter)
     .populate('reporterId', 'name email role')
     .populate('reportedUserId', 'name email isBanned')
     .sort({ createdAt: -1 })
     .lean();
+
+  return reports.map((r) => ({
+    ...r,
+    targetUserId: r.reportedUserId,
+  }));
 }
 
 export async function setUserBanStatus(userId, isBanned) {
@@ -129,7 +134,8 @@ export async function updateReportStatusAdmin(reportId, status) {
   if (!isValidObjectIdString(String(reportId))) {
     throw new AppError(400, 'VALIDATION_ERROR', 'Invalid report ID');
   }
-  const normalized = String(status || '').trim().toUpperCase();
+  const raw = String(status || '').trim().toUpperCase();
+  const normalized = raw === 'RESOLVED' ? 'ACTIONED' : raw;
   if (!VALID_REPORT_STATUSES.has(normalized)) {
     throw new AppError(400, 'VALIDATION_ERROR', 'Invalid report status');
   }
@@ -137,11 +143,18 @@ export async function updateReportStatusAdmin(reportId, status) {
     reportId,
     { $set: { status: normalized } },
     { new: true }
-  ).lean();
+  )
+    .populate('reporterId', 'name email role')
+    .populate('reportedUserId', 'name email isBanned')
+    .lean();
   if (!report) {
     throw new AppError(404, 'REPORT_NOT_FOUND', 'Report not found');
   }
-  return report;
+  return { ...report, targetUserId: report.reportedUserId };
+}
+
+export async function listSkillsAdmin() {
+  return Skill.find().sort({ category: 1, name: 1 }).lean();
 }
 
 export async function listPendingOrganisersAdmin() {
@@ -182,6 +195,7 @@ export async function updateSkillAdmin(skillId, payload = {}) {
     update.category = payload.category.trim();
   }
   if (Array.isArray(payload.aliases)) update.aliases = payload.aliases;
+  if (typeof payload.active === 'boolean') update.active = payload.active;
 
   const skill = await Skill.findByIdAndUpdate(skillId, { $set: update }, { new: true }).lean();
   if (!skill) {
