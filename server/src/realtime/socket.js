@@ -12,6 +12,47 @@ export const userRoom = (userId) => `user:${userId}`;
 
 let ioInstance = null;
 
+const RATE_LIMITS = Object.freeze({
+  message: { limit: 20, windowMs: 10_000 },
+  typing: { limit: 30, windowMs: 10_000 },
+  read: { limit: 20, windowMs: 10_000 },
+});
+
+function isPayloadObject(payload) {
+  return payload !== null && typeof payload === 'object' && !Array.isArray(payload);
+}
+
+function consumeRateLimit(rateLimitsByUser, userId, action) {
+  const { limit, windowMs } = RATE_LIMITS[action];
+  const now = Date.now();
+  let actionWindows = rateLimitsByUser.get(userId);
+  if (!actionWindows) {
+    actionWindows = new Map();
+    rateLimitsByUser.set(userId, actionWindows);
+  }
+
+  let window = actionWindows.get(action);
+  if (!window || now - window.startedAt >= windowMs) {
+    window = { startedAt: now, count: 0 };
+    actionWindows.set(action, window);
+  }
+  if (window.count >= limit) return false;
+  window.count += 1;
+  return true;
+}
+
+function sendEventError(socket, ack, err, fallbackMessage) {
+  const code =
+    typeof err?.code === 'string' && /^[A-Z0-9_]+$/.test(err.code) ? err.code : 'CHAT_ERROR';
+  const message =
+    Number.isInteger(err?.status) && err.status < 500 && typeof err.message === 'string'
+      ? err.message
+      : fallbackMessage;
+  const error = { code, message };
+  socket.emit('chat:error', error);
+  if (typeof ack === 'function') ack({ success: false, error });
+}
+
 export function getIO() {
   return ioInstance;
 }
@@ -37,6 +78,8 @@ export function initializeSocket(
     },
   });
   ioInstance = io;
+  const activeSocketsByUser = new Map();
+  const rateLimitsByUser = new Map();
 
   io.use(async (socket, next) => {
     const token = socket.handshake.auth?.token;
@@ -67,21 +110,37 @@ export function initializeSocket(
     const userId = socket.data.userId;
     socket.join(userRoom(userId));
 
-    const msgTimestamps = [];
+    activeSocketsByUser.set(userId, (activeSocketsByUser.get(userId) || 0) + 1);
+    socket.once('disconnect', () => {
+      const activeCount = (activeSocketsByUser.get(userId) || 1) - 1;
+      if (activeCount > 0) {
+        activeSocketsByUser.set(userId, activeCount);
+      } else {
+        activeSocketsByUser.delete(userId);
+        rateLimitsByUser.delete(userId);
+      }
+    });
 
     socket.on('chat:message', async (payload = {}, ack) => {
       try {
-        const now = Date.now();
-        while (msgTimestamps.length > 0 && now - msgTimestamps[0] > 10_000) {
-          msgTimestamps.shift();
-        }
-        if (msgTimestamps.length >= 20) {
-          const errPayload = { code: 'RATE_LIMITED', message: 'Sending messages too quickly' };
-          socket.emit('chat:error', errPayload);
-          if (typeof ack === 'function') ack({ success: false, error: errPayload });
+        if (!consumeRateLimit(rateLimitsByUser, userId, 'message')) {
+          sendEventError(
+            socket,
+            ack,
+            { code: 'RATE_LIMITED', status: 429 },
+            'Sending messages too quickly'
+          );
           return;
         }
-        msgTimestamps.push(now);
+        if (!isPayloadObject(payload)) {
+          sendEventError(
+            socket,
+            ack,
+            { code: 'VALIDATION_ERROR', status: 400 },
+            'Invalid message payload'
+          );
+          return;
+        }
 
         const { matchId, text, clientId } = payload;
         const { message, peerId, isDuplicate } = await persistMessage({
@@ -104,51 +163,97 @@ export function initializeSocket(
           ack({ success: true, data: { message, isDuplicate } });
         }
       } catch (err) {
-        const errPayload = {
-          code: err?.code || 'CHAT_ERROR',
-          message: err?.message || 'Unable to send message',
-        };
-        socket.emit('chat:error', errPayload);
-        if (typeof ack === 'function') ack({ success: false, error: errPayload });
+        sendEventError(socket, ack, err, 'Unable to send message');
       }
     });
 
-    socket.on('chat:typing', async (payload = {}) => {
+    socket.on('chat:typing', async (payload = {}, ack) => {
       try {
+        if (!consumeRateLimit(rateLimitsByUser, userId, 'typing')) {
+          sendEventError(
+            socket,
+            ack,
+            { code: 'RATE_LIMITED', status: 429 },
+            'Typing updates sent too quickly'
+          );
+          return;
+        }
+        const isTyping = payload?.isTyping === undefined ? true : payload.isTyping;
+        if (
+          !isPayloadObject(payload) ||
+          typeof payload.matchId !== 'string' ||
+          typeof isTyping !== 'boolean'
+        ) {
+          sendEventError(
+            socket,
+            ack,
+            { code: 'VALIDATION_ERROR', status: 400 },
+            'Invalid typing payload'
+          );
+          return;
+        }
+
         const { matchId } = payload;
-        if (!matchId) return;
         const { peerId } = await assertAuthorizedMatch(userId, matchId);
         io.to(userRoom(peerId)).emit('chat:typing', {
           matchId: String(matchId),
           userId,
+          isTyping,
         });
-      } catch {
-        // Ignore unauthorized typing probes silently
+        if (typeof ack === 'function') {
+          ack({ success: true, data: { matchId: String(matchId), isTyping } });
+        }
+      } catch (err) {
+        sendEventError(socket, ack, err, 'Unable to update typing status');
       }
     });
 
     socket.on('chat:read', async (payload = {}, ack) => {
       try {
+        if (!consumeRateLimit(rateLimitsByUser, userId, 'read')) {
+          sendEventError(
+            socket,
+            ack,
+            { code: 'RATE_LIMITED', status: 429 },
+            'Read receipts sent too quickly'
+          );
+          return;
+        }
+        if (
+          !isPayloadObject(payload) ||
+          typeof payload.matchId !== 'string' ||
+          (payload.upToMessageId !== undefined &&
+            payload.upToMessageId !== null &&
+            typeof payload.upToMessageId !== 'string')
+        ) {
+          sendEventError(
+            socket,
+            ack,
+            { code: 'VALIDATION_ERROR', status: 400 },
+            'Invalid read receipt payload'
+          );
+          return;
+        }
+
         const { matchId, upToMessageId } = payload;
-        if (!matchId) return;
-        const { peerId } = await markMatchMessagesRead({
+        const result = await markMatchMessagesRead({
           userId,
           matchId,
           upToMessageId,
         });
-        io.to(userRoom(peerId)).emit('chat:read', {
+        io.to(userRoom(result.peerId)).emit('chat:read', {
           matchId: String(matchId),
           upToMessageId: upToMessageId || null,
           readerId: userId,
         });
-        if (typeof ack === 'function') ack({ success: true });
-      } catch (err) {
         if (typeof ack === 'function') {
           ack({
-            success: false,
-            error: { code: err?.code || 'CHAT_ERROR', message: err?.message || 'Failed to mark read' },
+            success: true,
+            data: { matchId: result.matchId, upToMessageId: result.upToMessageId },
           });
         }
+      } catch (err) {
+        sendEventError(socket, ack, err, 'Unable to mark messages read');
       }
     });
   });
