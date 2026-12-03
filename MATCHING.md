@@ -34,13 +34,14 @@ For a `TEAM` candidate (`status: 'OPEN'` and `members.length < maxSize`):
 - **Complementarity (40):** Share of `team.openRoles` covered by `viewer.roles` (`|openRoles ∩ viewer.roles| / |openRoles|`).
 - **Interests (20), Availability (20), Experience (10), Proximity (10):** Computed across **all existing team members** (resolved via `TeamMembership` + `Team.members`) and averaged cleanly.
 
-### 1.3 Re-Ranking (`rankingScore`)
+### 1.3 Re-Ranking (`rankingScore`) & Feedback Learning (`LEARN-1`)
 
 ```text
-rankingScore = round2(rawScore + activityBoost - repeatedViewPenalty - noAvailabilityPenalty)
+rankingScore = round2(rawScore + activityBoost + feedbackBoost - repeatedViewPenalty - noAvailabilityPenalty)
 ```
 
 - **`activityBoost`:** `+3` if active within 24 hours (`lastActiveAt` < 24h), `0` otherwise.
+- **`feedbackBoost` (`LEARN-1`):** `buildRolePreferenceProfile` inspects the viewer's prior `LIKE` / `SUPER` swipes in the event (`USER.roles` or `TEAM.openRoles`). Any role liked `>= 2` times receives `min(6, (count - 1) * 2)` (`+2` at 2 likes, `+4` at 3 likes, capped at `+6`). Applied strictly to `rankingScore` without modifying `compatibilityScore` or `why`.
 - **`repeatedViewPenalty`:** Profiles shown **`> 3` times** without action are penalized (`min(viewCount - 3, 3) * 4`, capped at `-12`).
 - **`noAvailabilityPenalty`:** `-5` when `availability === 0` (zero overlap down-ranked per PS10 §12).
 
