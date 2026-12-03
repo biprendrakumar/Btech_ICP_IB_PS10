@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Github,
@@ -25,6 +25,7 @@ import teamService from '../services/team.service.js';
 
 export function Chat() {
   const { matchId } = useParams();
+  const navigate = useNavigate();
   const { user } = useAuth();
   const {
     connected,
@@ -339,6 +340,7 @@ export function Chat() {
         targetUser={otherUser}
         matchId={matchId}
         onSuccess={(msg) => setToast({ message: msg, type: 'info' })}
+        onBlocked={() => navigate('/matches')}
       />
 
       <Toast

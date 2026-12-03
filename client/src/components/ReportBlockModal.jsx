@@ -16,6 +16,7 @@ export function ReportBlockModal({
   targetUser,
   matchId,
   onSuccess,
+  onBlocked,
 }) {
   const [reason, setReason] = useState('SPAM');
   const [details, setDetails] = useState('');
@@ -53,6 +54,7 @@ export function ReportBlockModal({
     try {
       await safetyService.blockUser({ targetUserId, reason });
       onSuccess?.(`${targetUser?.name || 'User'} has been blocked.`);
+      onBlocked?.(targetUserId);
       onClose?.();
     } catch (err) {
       setError(err?.message || 'Unable to block user.');
