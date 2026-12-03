@@ -19,9 +19,16 @@ const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_CANDIDATES_TO_SCORE = 500;
 const MAX_DECK_SIZE = 50;
 
+function toId(value) {
+  if (!value) return '';
+  if (typeof value === 'object' && value._id) return String(value._id);
+  return String(value);
+}
+
 function createHttpError(statusCode, code, message) {
   const err = new Error(message);
   err.statusCode = statusCode;
+  err.status = statusCode;
   err.code = code;
   return err;
 }
@@ -182,12 +189,15 @@ async function getDeck({
   now = new Date(),
   recordImpressions = true,
 }) {
+  const viewerId = toId(userId);
+  const evtId = toId(eventId);
   const canonical = canonicalizeFilters(filters);
+
   if (!['all', 'user', 'team'].includes(canonical.type)) {
     throw createHttpError(400, 'INVALID_DECK_TYPE', 'Deck type must be "all", "user", or "team"');
   }
 
-  const cacheKey = buildDeckCacheKey({ userId, eventId, filters: canonical });
+  const cacheKey = buildDeckCacheKey({ userId: viewerId, eventId: evtId, filters: canonical });
   const cached = cache ? cache.get(cacheKey, now.getTime()) : null;
   if (cached) {
     return {
@@ -207,7 +217,7 @@ async function getDeck({
     Block,
   } = models;
 
-  const event = await runQuery(Event.findById(eventId));
+  const event = await runQuery(Event.findById(evtId));
   if (!event) {
     throw createHttpError(404, 'EVENT_NOT_FOUND', 'Event not found');
   }
@@ -233,7 +243,9 @@ async function getDeck({
     };
   }
 
-  const viewerParticipant = await runQuery(EventParticipant.findOne({ eventId, userId }));
+  const viewerParticipant = await runQuery(
+    EventParticipant.findOne({ eventId: evtId, userId: viewerId })
+  );
   if (!viewerParticipant || viewerParticipant.status !== 'approved') {
     throw createHttpError(
       403,
@@ -242,7 +254,7 @@ async function getDeck({
     );
   }
 
-  const viewerDoc = await runQuery(User.findById(userId));
+  const viewerDoc = await runQuery(User.findById(viewerId));
   if (!viewerDoc) {
     throw createHttpError(404, 'USER_NOT_FOUND', 'User not found');
   }
@@ -250,7 +262,6 @@ async function getDeck({
     throw createHttpError(403, 'USER_BANNED', 'Banned users cannot access matching decks');
   }
 
-  // Merge per-event participant needs/availability overrides if present
   const viewer = {
     ...viewerDoc,
     lookingForRoles:
@@ -263,40 +274,41 @@ async function getDeck({
         : viewerDoc.availability || [],
   };
 
-  const [blocks, matches, swipes] = await Promise.all([
+  const [blocks, matches, swipes, teams, memberships] = await Promise.all([
     runQuery(
       Block.find({
-        $or: [{ blockerId: userId }, { blockedId: userId }],
+        $or: [{ blockerId: viewerId }, { blockedId: viewerId }],
       })
     ),
     runQuery(
       Match.find({
-        eventId,
-        users: userId,
+        eventId: evtId,
+        users: viewerId,
         status: { $in: ['active', 'blocked'] },
       })
     ),
     runQuery(
       Swipe.find({
-        eventId,
-        fromUser: userId,
+        eventId: evtId,
+        fromUser: viewerId,
       })
     ),
+    Team ? runQuery(Team.find({ eventId: evtId })) : Promise.resolve([]),
+    TeamMembership ? runQuery(TeamMembership.find({ eventId: evtId })) : Promise.resolve([]),
   ]);
 
   const blockedUserIds = new Set();
   for (const b of blocks || []) {
-    const blocker = String(b.blockerId || b.blocker);
-    const blocked = String(b.blockedId || b.blocked);
-    blockedUserIds.add(blocker === String(userId) ? blocked : blocker);
+    const blocker = toId(b.blockerId || b.blocker);
+    const blocked = toId(b.blockedId || b.blocked);
+    blockedUserIds.add(blocker === viewerId ? blocked : blocker);
   }
 
   const matchedUserIds = new Set();
   for (const m of matches || []) {
     for (const u of m.users || []) {
-      if (String(u) !== String(userId)) {
-        matchedUserIds.add(String(u));
-      }
+      const uid = toId(u);
+      if (uid !== viewerId) matchedUserIds.add(uid);
     }
   }
 
@@ -304,25 +316,73 @@ async function getDeck({
   const teamSwipeByTarget = new Map();
   for (const s of swipes || []) {
     const tType = String(s.targetType || 'user').toLowerCase();
+    const targetId = toId(s.targetId);
     if (tType === 'team') {
-      teamSwipeByTarget.set(String(s.targetId), s);
+      teamSwipeByTarget.set(targetId, s);
     } else {
-      userSwipeByTarget.set(String(s.targetId), s);
+      userSwipeByTarget.set(targetId, s);
+    }
+  }
+
+  // Build team membership graph once so we can exclude users already in a full team (DECK-1)
+  const viewerTeamIds = new Set();
+  const memberIdsByTeam = new Map();
+  const allMemberUserIds = new Set();
+
+  for (const tm of memberships || []) {
+    const tid = toId(tm.teamId);
+    const uid = toId(tm.userId);
+    if (uid === viewerId) viewerTeamIds.add(tid);
+    if (!memberIdsByTeam.has(tid)) memberIdsByTeam.set(tid, []);
+    memberIdsByTeam.get(tid).push({ userId: uid, role: tm.role || null });
+    allMemberUserIds.add(uid);
+  }
+
+  for (const team of teams || []) {
+    const tid = toId(team._id);
+    if (memberIdsByTeam.has(tid) || !Array.isArray(team.members)) continue;
+    const embedded = [];
+    for (const m of team.members) {
+      const uid = toId(m.userId || m._id);
+      if (!uid) continue;
+      if (uid === viewerId) viewerTeamIds.add(tid);
+      embedded.push({ userId: uid, role: m.role || null });
+      allMemberUserIds.add(uid);
+    }
+    if (embedded.length > 0) memberIdsByTeam.set(tid, embedded);
+  }
+
+  const usersInFullTeam = new Set();
+  for (const team of teams || []) {
+    const tid = toId(team._id);
+    const memberEntries = memberIdsByTeam.get(tid) || [];
+    const memberCount = team.memberCount ?? memberEntries.length;
+    const isFull =
+      team.status === 'FULL' ||
+      team.status === 'LOCKED' ||
+      team.isOpen === false ||
+      (typeof team.maxSize === 'number' && memberCount >= team.maxSize);
+    if (isFull) {
+      for (const m of memberEntries) {
+        usersInFullTeam.add(m.userId);
+      }
     }
   }
 
   const scoredEntries = [];
+  const allScoredCandidateIds = new Set();
 
   if (canonical.type === 'all' || canonical.type === 'user') {
     const participants = await runQuery(
-      EventParticipant.find({ eventId, status: 'approved' })
+      EventParticipant.find({ eventId: evtId, status: 'approved' })
     );
     const candidateIds = (participants || [])
-      .map((p) => String(p.userId))
+      .map((p) => toId(p.userId))
       .filter((cid) => {
-        if (cid === String(userId)) return false;
+        if (!cid || cid === viewerId) return false;
         if (blockedUserIds.has(cid)) return false;
         if (matchedUserIds.has(cid)) return false;
+        if (usersInFullTeam.has(cid)) return false;
         if (isSwipeStillBlocking(userSwipeByTarget.get(cid), now)) return false;
         return true;
       })
@@ -334,8 +394,13 @@ async function getDeck({
         : [];
 
     for (const candidate of candidates || []) {
+      const cid = toId(candidate._id);
+      allScoredCandidateIds.add(cid);
       if (candidate.isBanned) continue;
-      const candRoles = candidate.roles?.length ? candidate.roles : candidate.lookingForRoles;
+
+      const candRoles = candidate.roles?.length
+        ? candidate.roles
+        : [...normalizeSkillMap(candidate.skills).keys()];
       if (!matchesRoleFilter(candRoles, canonical.role)) continue;
       if (!matchesSkillsFilter(candidate.skills, canonical.skills, canonical.minSkillLevel)) continue;
       if (!matchesAvailabilityFilter(candidate.availability, canonical.availability)) continue;
@@ -344,9 +409,8 @@ async function getDeck({
       const comp = computeIndividualCompatibility(viewer, candidate);
       if (comp.compatibilityScore < canonical.minCompatibility) continue;
 
-      const cid = String(candidate._id);
       const priorSwipe = userSwipeByTarget.get(cid);
-      const cachedViews = cache ? cache.getViewCount(userId, eventId, 'user', cid) : 0;
+      const cachedViews = cache ? cache.getViewCount(viewerId, evtId, 'user', cid) : 0;
       const viewCount = cachedViews + (priorSwipe && priorSwipe.action === 'PASS' ? 1 : 0);
 
       const { rankingScore, adjustments } = computeRankingScore(comp.rawScore, {
@@ -372,46 +436,14 @@ async function getDeck({
   }
 
   if (canonical.type === 'all' || canonical.type === 'team') {
-    const [teams, memberships] = await Promise.all([
-      runQuery(Team.find({ eventId })),
-      TeamMembership ? runQuery(TeamMembership.find({ eventId })) : Promise.resolve([]),
-    ]);
-
-    const viewerTeamIds = new Set();
-    const memberIdsByTeam = new Map();
-    const allMemberUserIds = new Set();
-
-    for (const tm of memberships || []) {
-      const tid = String(tm.teamId);
-      const uid = String(tm.userId);
-      if (uid === String(userId)) viewerTeamIds.add(tid);
-      if (!memberIdsByTeam.has(tid)) memberIdsByTeam.set(tid, []);
-      memberIdsByTeam.get(tid).push({ userId: uid, role: tm.role });
-      allMemberUserIds.add(uid);
-    }
-
-    // Fallback support if Team embeds members[] directly without TeamMembership rows
-    for (const team of teams || []) {
-      const tid = String(team._id);
-      if (memberIdsByTeam.has(tid) || !Array.isArray(team.members)) continue;
-      const embedded = [];
-      for (const m of team.members) {
-        const uid = String(m.userId || m._id);
-        if (uid === String(userId)) viewerTeamIds.add(tid);
-        embedded.push({ userId: uid, role: m.role || null });
-        allMemberUserIds.add(uid);
-      }
-      if (embedded.length > 0) memberIdsByTeam.set(tid, embedded);
-    }
-
     const memberUsers =
       allMemberUserIds.size > 0
         ? await runQuery(User.find({ _id: { $in: [...allMemberUserIds] } }))
         : [];
-    const userById = new Map((memberUsers || []).map((u) => [String(u._id), u]));
+    const userById = new Map((memberUsers || []).map((u) => [toId(u._id), u]));
 
     for (const team of (teams || []).slice(0, MAX_CANDIDATES_TO_SCORE)) {
-      const tid = String(team._id);
+      const tid = toId(team._id);
       const isTeamOpen = team.isOpen !== false && (!team.status || team.status === 'OPEN');
       if (!isTeamOpen) continue;
       if (viewerTeamIds.has(tid)) continue;
@@ -425,6 +457,7 @@ async function getDeck({
       const teamMembers = memberEntries
         .map((m) => {
           const userDoc = userById.get(m.userId);
+          if (userDoc) allScoredCandidateIds.add(toId(userDoc._id));
           return userDoc && !userDoc.isBanned ? { ...userDoc, teamRole: m.role } : null;
         })
         .filter(Boolean);
@@ -442,12 +475,18 @@ async function getDeck({
       ) {
         continue;
       }
+      if (
+        canonical.remote &&
+        !teamMembers.some((m) => matchesRemoteFilter(viewer, m, canonical.remote))
+      ) {
+        continue;
+      }
 
       const comp = computeTeamCompatibility(viewer, team, teamMembers);
       if (comp.compatibilityScore < canonical.minCompatibility) continue;
 
       const priorSwipe = teamSwipeByTarget.get(tid);
-      const cachedViews = cache ? cache.getViewCount(userId, eventId, 'team', tid) : 0;
+      const cachedViews = cache ? cache.getViewCount(viewerId, evtId, 'team', tid) : 0;
       const viewCount = cachedViews + (priorSwipe && priorSwipe.action === 'PASS' ? 1 : 0);
 
       const { rankingScore, adjustments } = computeRankingScore(comp.rawScore, {
@@ -495,20 +534,14 @@ async function getDeck({
   };
 
   if (cache) {
-    const candidateIds = items.flatMap((item) =>
-      item.targetType === 'user'
-        ? [String(item.id)]
-        : (item.target.members || []).map((m) => String(m._id))
-    );
-
     cache.set(
       cacheKey,
-      { items, meta, candidateIds },
-      { userId, eventId, now: now.getTime() }
+      { items, meta, candidateIds: [...allScoredCandidateIds] },
+      { userId: viewerId, eventId: evtId, now: now.getTime() }
     );
 
     if (recordImpressions && items.length > 0) {
-      cache.recordImpressions(userId, eventId, items);
+      cache.recordImpressions(viewerId, evtId, items);
     }
   }
 

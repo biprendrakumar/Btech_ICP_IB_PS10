@@ -23,6 +23,7 @@ function parseDeckQuery(query = {}) {
     if (!Number.isFinite(level) || level < 1 || level > 5) {
       const err = new Error('minSkillLevel must be a number between 1 and 5');
       err.statusCode = 400;
+      err.status = 400;
       err.code = 'INVALID_QUERY';
       throw err;
     }
@@ -34,6 +35,7 @@ function parseDeckQuery(query = {}) {
     if (!Number.isFinite(min) || min < 0 || min > 100) {
       const err = new Error('minCompatibility must be a number between 0 and 100');
       err.statusCode = 400;
+      err.status = 400;
       err.code = 'INVALID_QUERY';
       throw err;
     }
@@ -45,6 +47,7 @@ function parseDeckQuery(query = {}) {
     if (!Number.isInteger(page) || page < 1) {
       const err = new Error('page must be an integer >= 1');
       err.statusCode = 400;
+      err.status = 400;
       err.code = 'INVALID_QUERY';
       throw err;
     }
@@ -56,6 +59,7 @@ function parseDeckQuery(query = {}) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
       const err = new Error('limit must be an integer between 1 and 50');
       err.statusCode = 400;
+      err.status = 400;
       err.code = 'INVALID_QUERY';
       throw err;
     }

@@ -475,6 +475,143 @@ describe('matching.service getDeck', () => {
     assert.equal(closed.items.length, 0);
     assert.equal(closed.meta.deadlinePassed, true);
   });
+
+  it('excludes users in full teams, filters ?role by candidate roles, and invalidates off-page caches', async () => {
+    const models = createInMemoryModels({
+      events: [{ _id: 'e1', approvalStatus: 'approved' }],
+      users: [
+        {
+          _id: 'u1',
+          name: 'Viewer',
+          roles: ['FRONTEND'],
+          lookingForRoles: ['DESIGN'],
+          interests: ['AI'],
+          availability: ['WEEKDAY_EVE'],
+          experienceLevel: 2,
+          college: 'GLA',
+        },
+        {
+          _id: 'u2',
+          name: 'Designer Solo',
+          roles: ['DESIGN'],
+          lookingForRoles: ['FRONTEND'],
+          interests: ['AI'],
+          availability: ['WEEKDAY_EVE'],
+          experienceLevel: 2,
+          college: 'GLA',
+        },
+        {
+          _id: 'u3',
+          name: 'Frontend Looking For Design',
+          roles: ['FRONTEND'],
+          lookingForRoles: ['DESIGN'],
+          interests: ['AI'],
+          availability: ['WEEKDAY_EVE'],
+          experienceLevel: 2,
+          college: 'GLA',
+        },
+        {
+          _id: 'u4',
+          name: 'Designer In Full Team',
+          roles: ['DESIGN'],
+          lookingForRoles: ['FRONTEND'],
+          interests: ['AI'],
+          availability: ['WEEKDAY_EVE'],
+          experienceLevel: 2,
+          college: 'GLA',
+        },
+        {
+          _id: 'u5',
+          name: 'Remote Designer',
+          roles: ['DESIGN'],
+          lookingForRoles: ['FRONTEND'],
+          interests: [],
+          availability: [],
+          experienceLevel: 4,
+          city: 'Pune',
+        },
+      ],
+      participants: ['u1', 'u2', 'u3', 'u4', 'u5'].map((uid) => ({
+        eventId: 'e1',
+        userId: uid,
+        status: 'approved',
+      })),
+      teams: [
+        {
+          _id: 't_full',
+          eventId: 'e1',
+          name: 'FullSquad',
+          maxSize: 2,
+          memberCount: 2,
+          status: 'FULL',
+          openRoles: [],
+        },
+        {
+          _id: 't_remote',
+          eventId: 'e1',
+          name: 'PuneTeam',
+          maxSize: 4,
+          memberCount: 1,
+          status: 'OPEN',
+          openRoles: ['FRONTEND'],
+        },
+      ],
+      teamMemberships: [
+        { eventId: 'e1', teamId: 't_full', userId: 'u4', role: 'DESIGN' },
+        { eventId: 'e1', teamId: 't_remote', userId: 'u5', role: 'DESIGN' },
+      ],
+    });
+
+    const cache = new MatchingDeckCache();
+    const roleFiltered = await getDeck({
+      userId: 'u1',
+      eventId: 'e1',
+      filters: { type: 'user', role: 'DESIGN', limit: 1 },
+      models,
+      cache,
+      now: NOW,
+    });
+
+    // u3 is excluded (lookingForRoles=DESIGN, not roles=DESIGN); u4 is excluded (full team)
+    assert.equal(roleFiltered.meta.total, 2);
+    assert.deepEqual(
+      roleFiltered.items.map((i) => i.id),
+      ['u2']
+    );
+
+    // u5 is on page 2, so invalidating u5 must still evict u1's cached page-1 deck
+    const cachedHit = await getDeck({
+      userId: 'u1',
+      eventId: 'e1',
+      filters: { type: 'user', role: 'DESIGN', limit: 1 },
+      models,
+      cache,
+      now: NOW,
+    });
+    assert.equal(cachedHit.meta.cached, true);
+
+    cache.invalidateUserDecks('u5');
+    const afterInvalidation = await getDeck({
+      userId: 'u1',
+      eventId: 'e1',
+      filters: { type: 'user', role: 'DESIGN', limit: 1 },
+      models,
+      cache,
+      now: NOW,
+    });
+    assert.equal(afterInvalidation.meta.cached, false);
+
+    // remote=in-person should filter out Pune team t_remote for GLA viewer u1
+    const localTeams = await getDeck({
+      userId: 'u1',
+      eventId: 'e1',
+      filters: { type: 'team', remote: 'in-person' },
+      models,
+      cache: new MatchingDeckCache(),
+      now: NOW,
+    });
+    assert.equal(localTeams.items.length, 0);
+  });
 });
 
 describe('matching.controller & matching.routes', () => {
