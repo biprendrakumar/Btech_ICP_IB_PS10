@@ -467,13 +467,58 @@ export function computeRepeatedViewPenalty(viewCount = 0) {
   return Math.min(safeCount - 3, 3) * 4;
 }
 
+/**
+ * LEARN-1: Builds a role-preference boost map from prior LIKE / SUPER swipes.
+ * Roles liked >= 2 times earn a bounded boost (+2 per extra like, capped at +6).
+ * @param {Array<{ roles?: string[] }>} likedEntities
+ * @returns {Map<string, number>}
+ */
+export function buildRolePreferenceProfile(likedEntities = []) {
+  const counts = new Map();
+  for (const entity of likedEntities) {
+    const roles = normalizeStringSet(entity?.roles || entity?.openRoles);
+    for (const r of roles) {
+      counts.set(r, (counts.get(r) || 0) + 1);
+    }
+  }
+
+  const boosts = new Map();
+  for (const [role, count] of counts.entries()) {
+    if (count >= 2) {
+      boosts.set(role, Math.min(6, (count - 1) * 2));
+    }
+  }
+  return boosts;
+}
+
+/**
+ * Computes LEARN-1 feedback boost for a candidate's roles or a team's openRoles.
+ */
+export function computeFeedbackBoost(candidateRoles, rolePreferenceMap) {
+  if (!rolePreferenceMap || rolePreferenceMap.size === 0) return 0;
+  const roles = normalizeStringSet(candidateRoles);
+  let best = 0;
+  for (const r of roles) {
+    const boost = rolePreferenceMap.get(r) || 0;
+    if (boost > best) best = boost;
+  }
+  return best;
+}
+
 export function computeRankingScore(rawCompatibilityScore, signals = {}) {
   const activityBoost = computeActivityBoost(signals.lastActiveAt, signals.now);
+  const feedbackBoost = Number.isFinite(signals.feedbackBoost)
+    ? Math.max(0, signals.feedbackBoost)
+    : 0;
   const repeatedViewPenalty = computeRepeatedViewPenalty(signals.viewCount);
   const noAvailabilityPenalty = signals.availabilityRatio === 0 ? 5 : 0;
 
   const rankingScore = roundScore(
-    rawCompatibilityScore + activityBoost - repeatedViewPenalty - noAvailabilityPenalty,
+    rawCompatibilityScore +
+      activityBoost +
+      feedbackBoost -
+      repeatedViewPenalty -
+      noAvailabilityPenalty,
     2
   );
 
@@ -481,6 +526,7 @@ export function computeRankingScore(rawCompatibilityScore, signals = {}) {
     rankingScore,
     adjustments: {
       activityBoost,
+      feedbackBoost,
       repeatedViewPenalty,
       noAvailabilityPenalty,
     },
