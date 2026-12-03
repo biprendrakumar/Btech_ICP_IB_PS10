@@ -199,7 +199,7 @@ export function SwipeDeck() {
   };
 
   return (
-    <div className="mx-auto max-w-xl px-4 py-5 sm:py-8">
+    <div className="mx-auto max-w-xl overflow-x-hidden px-4 py-5 sm:py-8">
       {/* Header */}
       <div className="mb-4 flex items-center justify-between gap-3">
         <Link
@@ -352,7 +352,7 @@ export function SwipeDeck() {
         />
       ) : (
         <>
-          <div className="relative h-[470px] w-full sm:h-[500px]">
+          <div className="relative h-[430px] w-full sm:h-[500px]">
             <AnimatePresence>
               {cards.slice(0, 3).map((card, index) => (
                 <SwipeCard
@@ -368,7 +368,7 @@ export function SwipeDeck() {
           </div>
 
           {/* Action Buttons */}
-          <div className="mt-6 flex items-center justify-center gap-5">
+          <div className="mt-4 flex items-center justify-center gap-5 sm:mt-6">
             <button
               type="button"
               onClick={() => handleSwipe('PASS', cards[0])}

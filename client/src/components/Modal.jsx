@@ -31,12 +31,12 @@ export function Modal({
       onClick={onClose}
     >
       <div
-        className={`w-full ${maxWidth} rounded-2xl bg-white p-5 shadow-xl sm:p-6`}
+        className={`w-full ${maxWidth} max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-5 shadow-xl sm:p-6`}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between gap-3">
           {title && (
-            <h2 id="modal-title" className="text-lg font-bold text-slate-900">
+            <h2 id="modal-title" className="min-w-0 text-lg font-bold text-slate-900">
               {title}
             </h2>
           )}
@@ -44,7 +44,7 @@ export function Modal({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="ml-auto rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4F46E5]"
+            className="ml-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4F46E5]"
           >
             <X className="h-5 w-5" />
           </button>

@@ -295,7 +295,7 @@ export function ProfileOnboarding() {
                 1. Identity & Background
               </h2>
 
-              <div className="flex items-center gap-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
                 <Avatar src={form.photoUrl} name={form.name} size="lg" />
                 <Input
                   label="Photo URL"

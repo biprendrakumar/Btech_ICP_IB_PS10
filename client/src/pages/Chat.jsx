@@ -157,7 +157,7 @@ export function Chat() {
   };
 
   return (
-    <div className="mx-auto flex h-[calc(100vh-8rem)] max-w-3xl flex-col px-4 py-4 md:h-[calc(100vh-5rem)]">
+    <div className="mx-auto flex h-[calc(100vh-9rem)] max-w-3xl flex-col px-3 py-3 sm:px-4 sm:py-4 md:h-[calc(100vh-5rem)]">
       {/* Quick-Peek Header */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-xs">
         <div className="flex min-w-0 items-center gap-2.5">
@@ -283,7 +283,7 @@ export function Chat() {
           onChange={handleInputChange}
           placeholder="Write a message..."
           aria-label="Chat message"
-          className="flex-1 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#4F46E5] focus:ring-2 focus:ring-[#4F46E5]/20 focus:outline-none"
+          className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#4F46E5] focus:ring-2 focus:ring-[#4F46E5]/20 focus:outline-none"
         />
         <Button type="submit" size="md" disabled={!text.trim()}>
           <Send className="h-4 w-4" aria-hidden="true" />

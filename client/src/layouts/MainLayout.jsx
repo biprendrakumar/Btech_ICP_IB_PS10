@@ -199,7 +199,7 @@ export function MainLayout({ children }) {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#FAFAFB]">
+    <div className="flex min-h-screen flex-col overflow-x-hidden bg-[#FAFAFB]">
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-xs">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4">
           <Link
@@ -418,7 +418,7 @@ export function MainLayout({ children }) {
                 to={to}
                 end={to === '/organiser' || to === '/admin'}
                 className={({ isActive }) =>
-                  `flex flex-col items-center gap-0.5 rounded-lg px-3 py-1.5 text-[11px] font-medium transition-colors ${
+                  `flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg px-1.5 py-1.5 text-[11px] font-medium transition-colors sm:px-3 ${
                     isActive ? 'text-[#FF5A5F]' : 'text-slate-500 hover:text-slate-900'
                   }`
                 }

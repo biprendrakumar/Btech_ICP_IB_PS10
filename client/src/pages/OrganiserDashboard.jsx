@@ -201,7 +201,7 @@ export function OrganiserDashboard() {
               value={selectedEventId}
               onChange={(e) => setSelectedEventId(e.target.value)}
               aria-label="Select hackathon event"
-              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800"
+              className="max-w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800"
             >
               {eventsList.map((ev) => (
                 <option key={ev._id || ev.id} value={ev._id || ev.id}>
