@@ -2,6 +2,8 @@ import http from 'http';
 import app from './app.js';
 import { connectDB, disconnectDB } from './config/db.js';
 import env from './config/env.js';
+import { authenticateToken } from './middleware/auth.middleware.js';
+import { initializeSocket } from './realtime/socket.js';
 
 let serverInstance = null;
 
@@ -10,15 +12,18 @@ export async function startServer() {
 
   const httpServer = http.createServer(app);
 
-  // Initialize Member 3's Socket.IO server exactly once if merged
-  try {
-    const socketMod = await import('./realtime/socket.js');
-    if (typeof socketMod.initializeSocket === 'function') {
-      socketMod.initializeSocket(httpServer);
-    }
-  } catch {
-    // Realtime module not yet present or skipped
-  }
+  initializeSocket(httpServer, {
+    verifyToken: async (token) => {
+      const { user, tokenPayload } = await authenticateToken(token);
+      return { ...tokenPayload, id: String(user._id) };
+    },
+    socketOptions: {
+      cors: {
+        origin: env.CLIENT_URL,
+        credentials: true,
+      },
+    },
+  });
 
   await new Promise((resolve) => {
     serverInstance = httpServer.listen(env.PORT, () => {

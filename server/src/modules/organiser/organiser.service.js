@@ -1,10 +1,12 @@
 import Event from '../../models/Event.js';
 import Match from '../../models/Match.js';
+import Notification from '../../models/Notification.js';
 import Swipe from '../../models/Swipe.js';
 import Team from '../../models/Team.js';
 import TeamMembership from '../../models/TeamMembership.js';
 import User from '../../models/User.js';
 import AppError from '../../utils/appError.js';
+import { triggerRealtimeEvent } from '../../utils/hooks.js';
 import { isValidObjectIdString } from '../../utils/sanitize.js';
 
 async function verifyEventOwnership(eventId, requester) {
@@ -114,4 +116,40 @@ export async function exportEventCsv(eventId, requester) {
   }
 
   return rows.join('\n');
+}
+
+export async function broadcastAnnouncement(eventId, requester, { title, message, body }) {
+  const event = await verifyEventOwnership(eventId, requester);
+  const cleanTitle = typeof title === 'string' ? title.trim() : '';
+  const cleanBody = typeof (message ?? body) === 'string' ? (message ?? body).trim() : '';
+
+  if (!cleanTitle || !cleanBody) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Announcement title and message are required');
+  }
+
+  const recipientIds = (event.participants || []).map((id) => String(id));
+  if (recipientIds.length > 0) {
+    await Notification.insertMany(
+      recipientIds.map((uid) => ({
+        userId: uid,
+        type: 'SYSTEM',
+        title: cleanTitle,
+        body: cleanBody,
+        data: { eventId: String(event._id), eventName: event.name },
+      }))
+    );
+
+    await triggerRealtimeEvent('notify', recipientIds, {
+      type: 'info',
+      title: cleanTitle,
+      message: `${event.name}: ${cleanTitle} — ${cleanBody}`,
+      eventId: String(event._id),
+    });
+  }
+
+  return {
+    sentCount: recipientIds.length,
+    eventId: String(event._id),
+    title: cleanTitle,
+  };
 }

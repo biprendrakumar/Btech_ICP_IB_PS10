@@ -1,0 +1,24 @@
+@import "tailwindcss";
+
+@theme {
+  --color-primary: #FF5A5F;
+  --color-primary-hover: #E0484D;
+  --color-secondary: #4F46E5;
+  --color-secondary-hover: #4338CA;
+  --color-background: #FAFAFB;
+  --color-card: #FFFFFF;
+  --color-pass: #94A3B8;
+  --color-match: #22C55E;
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+@layer base {
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: hidden;
+    background-color: #FAFAFB;
+    color: #0F172A;
+    font-family: var(--font-sans);
+  }
+}

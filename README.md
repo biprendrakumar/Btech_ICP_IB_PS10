@@ -109,15 +109,29 @@ npm test        # Runs Vitest test suite
 | --- | --- | --- |
 | Health | `GET /health` | API health check |
 | Auth | `POST /auth/register`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` | JWT auth & token revocation |
-| Admin | `PATCH /auth/organisers/:id/approval`, `GET /admin/reports`, `PATCH /admin/users/:id/ban` | Organiser approval & moderation |
+| Admin | `PATCH /auth/organisers/:id/approval`, `GET /admin/organisers/pending`, `GET /admin/reports`, `PATCH /admin/reports/:id`, `PATCH /admin/users/:id/ban`, `POST/PATCH /admin/skills` | Organiser approval, moderation & skills taxonomy |
 | Profile | `GET /profile/me`, `PUT /profile/me`, `GET /profile/:id`, `GET /skills` | Profiles, completeness & match-gated links |
 | Events | `GET /events`, `GET /events/:id`, `POST /events`, `POST /events/:id/join`, `POST /events/:id/leave` | Hackathon management & participation |
 | Matching | `GET /events/:id/deck` *(Member 1)* | Ranked candidate & team recommendations |
 | Swipes | `POST /events/:id/swipes`, `POST /swipes/undo` | Idempotent mutual matching & PASS undo |
 | Teams | `POST /teams`, `GET /teams`, `GET /teams/:id`, `POST /teams/:id/invites`, `POST /invites/:id/respond`, `POST /teams/:id/requests`, `POST /requests/:id/respond`, `POST /teams/:id/leave`, `POST /teams/:id/transfer-captain` | Atomic seat reservation & 48h invites |
 | Safety | `POST /reports`, `POST /blocks`, `GET /blocks`, `DELETE /blocks/:targetId` | Reporting & bidirectional blocking |
-| Chat | `GET /matches`, `GET /matches/:id/messages` *(Member 3)* | Persistent match conversations |
-| Organiser | `GET /org/events/:id/stats`, `GET /org/events/:id/export.csv` | Event analytics & CSV export |
+| Chat | `GET /matches`, `GET /matches/:id/messages`, `POST /matches/:id/messages`, `GET /notifications`, `PATCH /notifications/read` *(Member 3)* | Persistent match conversations & notifications |
+| Organiser | `GET /org/events/:id/stats`, `GET /org/events/:id/export.csv`, `POST /org/events/:id/announcements` | Event analytics, CSV export & announcements |
+
+---
+
+## Frontend Setup & Run Commands (`client/`)
+
+```bash
+cd client
+npm install
+cp .env.example .env
+npm run dev      # Starts Vite dev server on http://localhost:5173
+npm run build    # Production bundle check
+```
+
+See [MATCHING.md](./MATCHING.md) for the matching scoring formula and [PROMPTS.md](./PROMPTS.md) for the AI prompts log.
 
 ---
 

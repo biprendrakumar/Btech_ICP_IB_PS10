@@ -1,6 +1,7 @@
 import Block from '../../models/Block.js';
 import Match from '../../models/Match.js';
 import Report from '../../models/Report.js';
+import Skill from '../../models/Skill.js';
 import User from '../../models/User.js';
 import AppError from '../../utils/appError.js';
 import { isValidObjectIdString } from '../../utils/sanitize.js';
@@ -122,4 +123,69 @@ export async function setUserBanStatus(userId, isBanned) {
   }
   await triggerMatchingInvalidation('invalidateOnProfileChange', String(userId));
   return { id: String(user._id), isBanned: user.isBanned };
+}
+
+export async function updateReportStatusAdmin(reportId, status) {
+  if (!isValidObjectIdString(String(reportId))) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid report ID');
+  }
+  const normalized = String(status || '').trim().toUpperCase();
+  if (!VALID_REPORT_STATUSES.has(normalized)) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid report status');
+  }
+  const report = await Report.findByIdAndUpdate(
+    reportId,
+    { $set: { status: normalized } },
+    { new: true }
+  ).lean();
+  if (!report) {
+    throw new AppError(404, 'REPORT_NOT_FOUND', 'Report not found');
+  }
+  return report;
+}
+
+export async function listPendingOrganisersAdmin() {
+  return User.find({ role: 'ORGANISER', organiserStatus: 'PENDING' })
+    .select('name email role organiserStatus college city createdAt')
+    .sort({ createdAt: -1 })
+    .lean();
+}
+
+export async function createSkillAdmin({ name, category, aliases = [] }) {
+  const cleanName = typeof name === 'string' ? name.trim() : '';
+  const cleanCat = typeof category === 'string' ? category.trim() : 'General';
+  if (!cleanName) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Skill name is required');
+  }
+  try {
+    const skill = await Skill.create({
+      name: cleanName,
+      category: cleanCat || 'General',
+      aliases: Array.isArray(aliases) ? aliases : [],
+    });
+    return skill.toObject();
+  } catch (err) {
+    if (err?.code === 11000) {
+      throw new AppError(409, 'CONFLICT', 'Skill already exists');
+    }
+    throw err;
+  }
+}
+
+export async function updateSkillAdmin(skillId, payload = {}) {
+  if (!isValidObjectIdString(String(skillId))) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid skill ID');
+  }
+  const update = {};
+  if (typeof payload.name === 'string' && payload.name.trim()) update.name = payload.name.trim();
+  if (typeof payload.category === 'string' && payload.category.trim()) {
+    update.category = payload.category.trim();
+  }
+  if (Array.isArray(payload.aliases)) update.aliases = payload.aliases;
+
+  const skill = await Skill.findByIdAndUpdate(skillId, { $set: update }, { new: true }).lean();
+  if (!skill) {
+    throw new AppError(404, 'SKILL_NOT_FOUND', 'Skill not found');
+  }
+  return skill;
 }
