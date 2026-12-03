@@ -5,9 +5,15 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { io as createClient } from 'socket.io-client';
 import { authenticateToken } from '../../../middleware/auth.middleware.js';
 import Block from '../../../models/Block.js';
+import Event from '../../../models/Event.js';
+import Invite from '../../../models/Invite.js';
 import Match from '../../../models/Match.js';
 import Message from '../../../models/Message.js';
+import Notification from '../../../models/Notification.js';
+import Team from '../../../models/Team.js';
+import TeamMembership from '../../../models/TeamMembership.js';
 import User from '../../../models/User.js';
+import { respondToInvite, sendInvite } from '../../teams/teams.service.js';
 import { emitToUsers } from '../notification.service.js';
 import { initializeSocket } from '../../../realtime/socket.js';
 import { signAccessToken } from '../../../utils/jwt.js';
@@ -78,7 +84,16 @@ describe('Socket.IO chat integration with MongoDB', () => {
       autoIndex: true,
       serverSelectionTimeoutMS: 5000,
     });
-    await Promise.all([User.init(), Match.init(), Message.init()]);
+    await Promise.all([
+      User.init(),
+      Event.init(),
+      Invite.init(),
+      Match.init(),
+      Message.init(),
+      Notification.init(),
+      Team.init(),
+      TeamMembership.init(),
+    ]);
 
     httpServer = http.createServer();
     ioServer = initializeSocket(httpServer, {
@@ -104,8 +119,13 @@ describe('Socket.IO chat integration with MongoDB', () => {
   beforeEach(async () => {
     await Promise.all([
       User.deleteMany({}),
+      Event.deleteMany({}),
+      Invite.deleteMany({}),
       Match.deleteMany({}),
       Message.deleteMany({}),
+      Notification.deleteMany({}),
+      Team.deleteMany({}),
+      TeamMembership.deleteMany({}),
       Block.deleteMany({}),
     ]);
 
@@ -372,5 +392,65 @@ describe('Socket.IO chat integration with MongoDB', () => {
     });
     await delay(40);
     expect(outsiderReceived).toBe(false);
+  });
+
+  it('delivers only the existing team invite and update contracts to their recipients', async () => {
+    const clientA = connect(tokenA);
+    const clientB = connect(tokenB);
+    const clientOutsider = connect(outsiderToken);
+    await Promise.all([
+      waitFor(clientA, 'connect'),
+      waitFor(clientB, 'connect'),
+      waitFor(clientOutsider, 'connect'),
+    ]);
+
+    const event = await Event.create({
+      organiserId: userA._id,
+      name: 'Team Realtime Event',
+      startAt: new Date(Date.now() + 60_000),
+      endAt: new Date(Date.now() + 120_000),
+      teamMin: 2,
+      teamMax: 4,
+      teamDeadline: new Date(Date.now() + 60 * 60_000),
+      participants: [userA._id, userB._id],
+    });
+    const team = await Team.create({
+      eventId: event._id,
+      name: 'Realtime Team',
+      captainId: userA._id,
+      members: [userA._id],
+      maxSize: 4,
+    });
+
+    let inviterReceivedInvite = false;
+    let outsiderReceivedInvite = false;
+    clientA.once('team:invite', () => {
+      inviterReceivedInvite = true;
+    });
+    clientOutsider.once('team:invite', () => {
+      outsiderReceivedInvite = true;
+    });
+    const inviteDelivery = waitFor(clientB, 'team:invite');
+    const invite = await sendInvite(userA._id, team._id, { toUserId: userB._id, role: 'FRONTEND' });
+    const invitePayload = await inviteDelivery;
+    expect(invitePayload).toMatchObject({
+      invite: { _id: String(invite._id), status: 'PENDING' },
+      team: { id: String(team._id), name: team.name },
+    });
+    await delay(30);
+    expect(inviterReceivedInvite).toBe(false);
+    expect(outsiderReceivedInvite).toBe(false);
+
+    const updateForA = waitFor(clientA, 'team:updated');
+    const updateForB = waitFor(clientB, 'team:updated');
+    await respondToInvite(userB._id, invite._id, 'ACCEPT');
+    const [updateA, updateB] = await Promise.all([updateForA, updateForB]);
+    expect(updateA).toMatchObject({
+      teamId: String(team._id),
+      eventId: String(event._id),
+      status: 'OPEN',
+    });
+    expect(updateB).toEqual(updateA);
+    expect(await TeamMembership.countDocuments({ teamId: team._id })).toBe(1);
   });
 });
