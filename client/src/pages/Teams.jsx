@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus, Users } from 'lucide-react';
+import { Check, Plus, Users, X } from 'lucide-react';
 import {
   Button,
   Card,
@@ -15,6 +15,8 @@ import teamService from '../services/team.service.js';
 export function Teams() {
   const navigate = useNavigate();
   const [teams, setTeams] = useState([]);
+  const [invites, setInvites] = useState([]);
+  const [inviteBusyId, setInviteBusyId] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -24,14 +26,40 @@ export function Teams() {
     setLoading(true);
     setError('');
     try {
-      const list = await teamService.getMyTeams();
+      const [list, myInvites] = await Promise.all([
+        teamService.getMyTeams(),
+        teamService.getMyInvites().catch(() => []),
+      ]);
       setTeams(list);
+      setInvites(myInvites.filter((inv) => inv.status === 'PENDING'));
     } catch (err) {
       setError(err?.message || 'Unable to load your teams.');
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const handleRespondInvite = async (inviteId, action) => {
+    setInviteBusyId(inviteId);
+    try {
+      await teamService.respondToInvite(inviteId, action);
+      setToast({
+        message: action === 'ACCEPT' ? 'Joined team!' : 'Invitation declined.',
+        type: action === 'ACCEPT' ? 'success' : 'info',
+      });
+      await loadTeams();
+    } catch (err) {
+      setToast({
+        message:
+          err?.code === 'TEAM_FULL'
+            ? 'Team is already full (409 TEAM_FULL).'
+            : err?.message || 'Could not respond to invitation.',
+        type: 'error',
+      });
+    } finally {
+      setInviteBusyId('');
+    }
+  };
 
   useEffect(() => {
     loadTeams();
@@ -51,6 +79,52 @@ export function Teams() {
           Create Team
         </Button>
       </div>
+
+      {invites.length > 0 && (
+        <div className="mb-6 space-y-3">
+          <h2 className="text-sm font-bold tracking-wider text-slate-500 uppercase">
+            Pending Team Invitations ({invites.length})
+          </h2>
+          <div className="grid gap-3 md:grid-cols-2">
+            {invites.map((inv) => {
+              const invId = inv._id || inv.id;
+              const teamName = inv.teamId?.name || 'Hackathon Team';
+              const fromName = inv.fromUser?.name || 'Team Captain';
+              return (
+                <Card key={invId} className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-bold text-slate-900">{teamName}</p>
+                    <p className="text-xs text-slate-500">
+                      Invited by {fromName}
+                      {inv.role ? ` · Role: ${inv.role}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      isLoading={inviteBusyId === invId}
+                      onClick={() => handleRespondInvite(invId, 'DECLINE')}
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                      Decline
+                    </Button>
+                    <Button
+                      size="sm"
+                      isLoading={inviteBusyId === invId}
+                      onClick={() => handleRespondInvite(invId, 'ACCEPT')}
+                      className="bg-[#22C55E] hover:bg-emerald-600"
+                    >
+                      <Check className="h-4 w-4" aria-hidden="true" />
+                      Accept
+                    </Button>
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {loading ? (
         <LoadingState variant="skeleton" count={3} message="Loading teams..." />

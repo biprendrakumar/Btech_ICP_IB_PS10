@@ -33,6 +33,12 @@ export async function inviteToTeam(teamId, payload) {
   return unwrap(response.data);
 }
 
+export async function getMyInvites() {
+  const response = await api.get('/invites/me');
+  const data = unwrap(response.data);
+  return Array.isArray(data) ? data : data.invites || [];
+}
+
 export async function respondToInvite(inviteId, action) {
   const response = await api.post(
     `/invites/${encodeURIComponent(inviteId)}/respond`,
@@ -77,6 +83,7 @@ const teamService = {
   getMyTeams,
   getTeamById,
   inviteToTeam,
+  getMyInvites,
   respondToInvite,
   requestToJoinTeam,
   respondToJoinRequest,

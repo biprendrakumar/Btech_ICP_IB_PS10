@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { Button, Input, Modal } from './index.js';
+import eventService from '../services/event.service.js';
 import teamService from '../services/team.service.js';
 import { BUILDER_ROLES } from '../utils/constants.js';
 
@@ -17,9 +18,31 @@ export function CreateTeamModal({
     maxSize: Math.min(4, maxLimit),
     openRoles: [],
   });
+  const [joinedEvents, setJoinedEvents] = useState([]);
   const [fieldErrors, setFieldErrors] = useState({});
   const [serverError, setServerError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen || defaultEventId) return;
+    let active = true;
+    eventService
+      .getEvents()
+      .then((res) => {
+        if (!active) return;
+        const list = (res.events || []).filter((ev) => ev.isJoined);
+        setJoinedEvents(list);
+        if (list.length > 0) {
+          setForm((prev) =>
+            prev.eventId ? prev : { ...prev, eventId: list[0]._id || list[0].id }
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isOpen, defaultEventId]);
 
   const toggleRole = (role) => {
     setForm((prev) => {
@@ -95,15 +118,41 @@ export function CreateTeamModal({
         />
 
         {!defaultEventId && (
-          <Input
-            label="Hackathon Event ID"
-            name="eventId"
-            placeholder="Paste event ID"
-            value={form.eventId}
-            onChange={(e) => setForm((p) => ({ ...p, eventId: e.target.value }))}
-            error={fieldErrors.eventId}
-            required
-          />
+          joinedEvents.length > 0 ? (
+            <div>
+              <label
+                htmlFor="create-team-event"
+                className="mb-1.5 block text-sm font-medium text-slate-700"
+              >
+                Hackathon Event
+              </label>
+              <select
+                id="create-team-event"
+                value={form.eventId}
+                onChange={(e) => setForm((p) => ({ ...p, eventId: e.target.value }))}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#4F46E5] focus:outline-none"
+              >
+                {joinedEvents.map((ev) => {
+                  const id = ev._id || ev.id;
+                  return (
+                    <option key={id} value={id}>
+                      {ev.name || ev.title}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          ) : (
+            <Input
+              label="Hackathon Event ID"
+              name="eventId"
+              placeholder="Join an event first or paste event ID"
+              value={form.eventId}
+              onChange={(e) => setForm((p) => ({ ...p, eventId: e.target.value }))}
+              error={fieldErrors.eventId}
+              required
+            />
+          )
         )}
 
         <Input
