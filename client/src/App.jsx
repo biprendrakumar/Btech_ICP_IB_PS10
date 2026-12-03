@@ -10,6 +10,9 @@ import { ProfileOnboarding } from './pages/ProfileOnboarding.jsx';
 import { Events } from './pages/Events.jsx';
 import { EventDetail } from './pages/EventDetail.jsx';
 import { PublicProfile } from './pages/PublicProfile.jsx';
+import { SwipeDeck } from './pages/SwipeDeck.jsx';
+import { Teams } from './pages/Teams.jsx';
+import { TeamDetail } from './pages/TeamDetail.jsx';
 import { ROLES } from './utils/constants.js';
 
 function PhasePlaceholder({ title, description }) {
@@ -61,10 +64,7 @@ export function App() {
               path="/events/:id/swipe"
               element={
                 <ProtectedRoute allowedRoles={[ROLES.BUILDER]}>
-                  <PhasePlaceholder
-                    title="Swipe Deck"
-                    description="Compatibility-ranked swipe deck will be enabled in Phase 3."
-                  />
+                  <SwipeDeck />
                 </ProtectedRoute>
               }
             />
@@ -104,9 +104,25 @@ export function App() {
               path="/teams"
               element={
                 <ProtectedRoute allowedRoles={[ROLES.BUILDER]}>
+                  <Teams />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/teams/:id"
+              element={
+                <ProtectedRoute allowedRoles={[ROLES.BUILDER]}>
+                  <TeamDetail />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/chat/:matchId"
+              element={
+                <ProtectedRoute allowedRoles={[ROLES.BUILDER]}>
                   <PhasePlaceholder
-                    title="Your Teams"
-                    description="Team formation and open role listings will be enabled in the next phase."
+                    title="Match Chat"
+                    description="Real-time Socket.IO chat will be enabled in Phase 4."
                   />
                 </ProtectedRoute>
               }

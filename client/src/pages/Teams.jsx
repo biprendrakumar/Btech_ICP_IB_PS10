@@ -1,0 +1,141 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Plus, Users } from 'lucide-react';
+import {
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  Toast,
+} from '../components/index.js';
+import { CreateTeamModal } from '../components/CreateTeamModal.jsx';
+import teamService from '../services/team.service.js';
+
+export function Teams() {
+  const navigate = useNavigate();
+  const [teams, setTeams] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [toast, setToast] = useState({ message: '', type: 'info' });
+
+  const loadTeams = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const list = await teamService.getMyTeams();
+      setTeams(list);
+    } catch (err) {
+      setError(err?.message || 'Unable to load your teams.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadTeams();
+  }, [loadTeams]);
+
+  return (
+    <div className="mx-auto max-w-5xl px-4 py-6 sm:py-8">
+      <div className="mb-6 flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Your Teams</h1>
+          <p className="text-sm text-slate-500">
+            Manage squad members, open roles, invites, and join requests.
+          </p>
+        </div>
+        <Button size="sm" onClick={() => setIsCreateOpen(true)}>
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          Create Team
+        </Button>
+      </div>
+
+      {loading ? (
+        <LoadingState variant="skeleton" count={3} message="Loading teams..." />
+      ) : error ? (
+        <ErrorState
+          title="Could not load teams"
+          message={error}
+          onRetry={loadTeams}
+        />
+      ) : teams.length === 0 ? (
+        <EmptyState
+          icon={Users}
+          title="No teams yet"
+          description="Create a team for an active hackathon or match with open teams in the Swipe Deck."
+          action={
+            <Button size="sm" onClick={() => setIsCreateOpen(true)}>
+              Create Team
+            </Button>
+          }
+        />
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          {teams.map((team) => {
+            const id = team._id || team.id;
+            const memberCount = team.members?.length ?? 1;
+            const maxSize = team.maxSize ?? 4;
+            const openRoles = Array.isArray(team.openRoles) ? team.openRoles : [];
+
+            return (
+              <Card key={id} className="flex flex-col justify-between gap-4">
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-lg font-bold text-slate-900">
+                      {team.name}
+                    </h2>
+                    <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-[#4F46E5]">
+                      {memberCount}/{maxSize} members
+                    </span>
+                  </div>
+                  {openRoles.length > 0 && (
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {openRoles.map((r) => (
+                        <span
+                          key={r}
+                          className="rounded-lg bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700"
+                        >
+                          Need: {r}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <Link to={`/teams/${id}`}>
+                  <Button variant="outline" size="sm" fullWidth>
+                    Manage Team
+                  </Button>
+                </Link>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      <CreateTeamModal
+        isOpen={isCreateOpen}
+        onClose={() => setIsCreateOpen(false)}
+        onCreated={(created) => {
+          setToast({ message: 'Team created!', type: 'success' });
+          const newId = created?._id || created?.id;
+          if (newId) {
+            navigate(`/teams/${newId}`);
+          } else {
+            loadTeams();
+          }
+        }}
+      />
+
+      <Toast
+        message={toast.message}
+        type={toast.type}
+        onClose={() => setToast({ message: '', type: 'info' })}
+      />
+    </div>
+  );
+}
+
+export default Teams;
