@@ -41,7 +41,11 @@ async function addMemberAtomically({ teamId, eventId, userId, roleToPull = '' })
   return runWithTransaction(async (session) => {
     const sessionOpt = session ? { session } : {};
 
-    const pullUpdate = roleToPull ? { $pull: { openRoles: roleToPull } } : {};
+    const normalizedRole = roleToPull ? String(roleToPull).trim() : '';
+    const pullCandidates = normalizedRole
+      ? [...new Set([normalizedRole, normalizedRole.toUpperCase(), normalizedRole.toLowerCase()])]
+      : [];
+    const pullUpdate = pullCandidates.length > 0 ? { $pullAll: { openRoles: pullCandidates } } : {};
     const updatedTeam = await Team.findOneAndUpdate(
       {
         _id: teamId,
@@ -90,7 +94,11 @@ async function addMemberAtomically({ teamId, eventId, userId, roleToPull = '' })
       if (!session) {
         await Team.updateOne(
           { _id: teamId },
-          { $pull: { members: userId }, $set: { status: 'OPEN' } }
+          {
+            $pull: { members: userId },
+            $set: { status: 'OPEN' },
+            ...(normalizedRole ? { $addToSet: { openRoles: normalizedRole } } : {}),
+          }
         ).catch(() => {});
       }
       if (err?.code === 11000) {
@@ -425,6 +433,9 @@ export async function leaveTeam(userId, teamId) {
 
   const team = await Team.findById(teamId);
   if (!team) throw new AppError(404, 'TEAM_NOT_FOUND', 'Team not found');
+  if (team.status === 'LOCKED') {
+    throw new AppError(409, 'TEAM_LOCKED', 'Cannot leave a locked team');
+  }
 
   await ensureEventReadyForTeamMutation(team.eventId);
 

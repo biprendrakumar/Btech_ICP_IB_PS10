@@ -18,4 +18,8 @@ export const createEventSchema = z
   .refine((data) => data.teamMax >= data.teamMin, {
     message: 'teamMax must be greater than or equal to teamMin',
     path: ['teamMax'],
+  })
+  .refine((data) => data.teamDeadline <= data.endAt, {
+    message: 'teamDeadline must be on or before endAt',
+    path: ['teamDeadline'],
   });

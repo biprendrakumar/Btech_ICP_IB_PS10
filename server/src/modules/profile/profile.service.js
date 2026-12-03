@@ -25,15 +25,19 @@ export async function updateMyProfile(userId, updates) {
     }
   }
 
+  const normalizedUpdates = { ...updates };
   if (Array.isArray(updates.skills) && updates.skills.length > 0) {
-    const skillIds = updates.skills.map((s) => s.skillId);
+    const deduped = new Map();
+    for (const entry of updates.skills) {
+      deduped.set(String(entry.skillId), entry);
+    }
+    normalizedUpdates.skills = [...deduped.values()];
+    const skillIds = normalizedUpdates.skills.map((s) => s.skillId);
     const foundCount = await Skill.countDocuments({ _id: { $in: skillIds } });
-    if (foundCount !== new Set(skillIds.map(String)).size) {
+    if (foundCount !== skillIds.length) {
       throw new AppError(400, 'INVALID_SKILL', 'One or more skillId values do not exist');
     }
   }
-
-  const normalizedUpdates = { ...updates };
   if (Array.isArray(updates.availability)) {
     normalizedUpdates.availability = {
       slots: updates.availability,

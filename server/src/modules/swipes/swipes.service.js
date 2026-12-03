@@ -81,6 +81,9 @@ export async function recordSwipe(fromUserId, eventId, { targetType = 'USER', ta
     if (!team) {
       throw new AppError(404, 'TEAM_NOT_FOUND', 'Target team not found in this event');
     }
+    if (team.status !== 'OPEN') {
+      throw new AppError(409, 'TEAM_NOT_OPEN', 'Target team is no longer open');
+    }
     if ((team.members || []).some((m) => String(m) === fromIdStr)) {
       throw new AppError(400, 'INVALID_TARGET', 'Cannot swipe on your own team');
     }
@@ -255,6 +258,10 @@ export async function recordSwipe(fromUserId, eventId, { targetType = 'USER', ta
  * Undo the most recent PASS swipe (maximum 1 PASS undo per UTC day).
  */
 export async function undoLastPass(userId, eventId = null) {
+  if (eventId && !isValidObjectIdString(String(eventId))) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid event ID');
+  }
+
   const now = new Date();
   const dayStart = startOfUtcDay(now);
 
@@ -265,7 +272,7 @@ export async function undoLastPass(userId, eventId = null) {
       $or: [{ lastPassUndoAt: null }, { lastPassUndoAt: { $lt: dayStart } }],
     },
     { $set: { lastPassUndoAt: now } },
-    { new: true }
+    { new: false }
   );
 
   if (!claimed) {
@@ -274,17 +281,13 @@ export async function undoLastPass(userId, eventId = null) {
 
   const query = { fromUser: userId, action: 'PASS' };
   if (eventId) {
-    if (!isValidObjectIdString(String(eventId))) {
-      await User.updateOne({ _id: userId }, { $set: { lastPassUndoAt: null } });
-      throw new AppError(400, 'VALIDATION_ERROR', 'Invalid event ID');
-    }
     query.eventId = eventId;
   }
 
   const lastPass = await Swipe.findOne(query).sort({ lastActionAt: -1, createdAt: -1 });
   if (!lastPass) {
-    // Release the daily undo token if there was nothing to undo
-    await User.updateOne({ _id: userId }, { $set: { lastPassUndoAt: null } });
+    // Restore previous undo timestamp if there was nothing to undo
+    await User.updateOne({ _id: userId }, { $set: { lastPassUndoAt: claimed.lastPassUndoAt ?? null } });
     throw new AppError(404, 'NO_PASS_TO_UNDO', 'No PASS swipe found to undo');
   }
 

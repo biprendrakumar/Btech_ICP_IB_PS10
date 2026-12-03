@@ -94,7 +94,12 @@ export async function unblockUser(blockerId, blockedId) {
   return { unblocked: true, blockedId: String(blockedId) };
 }
 
+const VALID_REPORT_STATUSES = new Set(['OPEN', 'REVIEWED', 'DISMISSED', 'ACTIONED']);
+
 export async function listReportsAdmin(status = null) {
+  if (status && !VALID_REPORT_STATUSES.has(status)) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid report status filter');
+  }
   const filter = status ? { status } : {};
   return Report.find(filter)
     .populate('reporterId', 'name email role')

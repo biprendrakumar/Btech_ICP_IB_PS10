@@ -20,6 +20,9 @@ import * as swipesService from '../src/modules/swipes/swipes.service.js';
 import * as teamsService from '../src/modules/teams/teams.service.js';
 import * as profileService from '../src/modules/profile/profile.service.js';
 import * as organiserService from '../src/modules/organiser/organiser.service.js';
+import * as safetyService from '../src/modules/safety/safety.service.js';
+import { updateProfileSchema } from '../src/modules/profile/profile.schema.js';
+import { createEventSchema } from '../src/modules/events/events.schema.js';
 
 const ID_A = '507f1f77bcf86cd799439011';
 const ID_B = '507f1f77bcf86cd799439012';
@@ -312,5 +315,53 @@ describe('Privacy & Organiser Authorization', () => {
     await expect(
       organiserService.exportEventCsv(EVENT_ID, { _id: ID_B, role: 'ORGANISER' })
     ).rejects.toMatchObject({ status: 403, code: 'FORBIDDEN' });
+  });
+
+  it('rejects leaving a LOCKED team, swiping on a FULL team, invalid undo eventId, javascript: URLs, and invalid event deadlines', async () => {
+    vi.spyOn(Team, 'findById').mockResolvedValue({
+      _id: TEAM_ID,
+      eventId: EVENT_ID,
+      status: 'LOCKED',
+      members: [ID_A, ID_B],
+    });
+    await expect(teamsService.leaveTeam(ID_B, TEAM_ID)).rejects.toMatchObject({
+      status: 409,
+      code: 'TEAM_LOCKED',
+    });
+
+    vi.spyOn(Event, 'findById').mockReturnValue({
+      lean: async () => ({ _id: EVENT_ID, participants: [ID_A] }),
+    });
+    vi.spyOn(Team, 'findOne').mockReturnValue({
+      lean: async () => ({ _id: TEAM_ID, eventId: EVENT_ID, status: 'FULL', members: [ID_B] }),
+    });
+    await expect(
+      swipesService.recordSwipe(ID_A, EVENT_ID, { targetType: 'TEAM', targetId: TEAM_ID, action: 'LIKE' })
+    ).rejects.toMatchObject({ status: 409, code: 'TEAM_NOT_OPEN' });
+
+    const undoSpy = vi.spyOn(User, 'findOneAndUpdate');
+    await expect(swipesService.undoLastPass(ID_A, 'bad-id')).rejects.toMatchObject({
+      status: 400,
+      code: 'VALIDATION_ERROR',
+    });
+    expect(undoSpy).not.toHaveBeenCalled();
+
+    expect(() =>
+      updateProfileSchema.parse({ links: { github: 'javascript:alert(1)' } })
+    ).toThrow();
+
+    expect(() =>
+      createEventSchema.parse({
+        name: 'Hack 2026',
+        startAt: '2026-12-10T10:00:00Z',
+        endAt: '2026-12-12T10:00:00Z',
+        teamDeadline: '2026-12-15T10:00:00Z',
+      })
+    ).toThrow();
+
+    await expect(safetyService.listReportsAdmin('BOGUS')).rejects.toMatchObject({
+      status: 400,
+      code: 'VALIDATION_ERROR',
+    });
   });
 });

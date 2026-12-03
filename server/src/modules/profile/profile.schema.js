@@ -2,6 +2,14 @@ import { z } from 'zod';
 
 const objectIdString = z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid ObjectId');
 
+const safeHttpUrl = z
+  .string()
+  .trim()
+  .max(255)
+  .refine((val) => val === '' || /^https?:\/\//i.test(val), {
+    message: 'URL must start with http:// or https://',
+  });
+
 export const updateProfileSchema = z.object({
   name: z.string().trim().min(2).max(100).optional(),
   username: z
@@ -10,7 +18,7 @@ export const updateProfileSchema = z.object({
     .toLowerCase()
     .regex(/^[a-z0-9_.-]{3,30}$/)
     .optional(),
-  photoUrl: z.string().trim().url().or(z.literal('')).nullable().optional(),
+  photoUrl: safeHttpUrl.nullable().optional(),
   headline: z.string().trim().max(160).optional(),
   bio: z.string().trim().max(600).optional(),
   skills: z
@@ -40,9 +48,9 @@ export const updateProfileSchema = z.object({
   city: z.string().trim().max(100).optional(),
   links: z
     .object({
-      github: z.string().trim().max(255).optional(),
-      linkedin: z.string().trim().max(255).optional(),
-      portfolio: z.string().trim().max(255).optional(),
+      github: safeHttpUrl.optional(),
+      linkedin: safeHttpUrl.optional(),
+      portfolio: safeHttpUrl.optional(),
     })
     .optional(),
 });
