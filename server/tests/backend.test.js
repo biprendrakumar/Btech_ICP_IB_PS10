@@ -14,7 +14,10 @@ import Block from '../src/models/Block.js';
 import Team from '../src/models/Team.js';
 import TeamMembership from '../src/models/TeamMembership.js';
 import Invite from '../src/models/Invite.js';
+import JoinRequest from '../src/models/JoinRequest.js';
 import Notification from '../src/models/Notification.js';
+import Report from '../src/models/Report.js';
+import Skill from '../src/models/Skill.js';
 
 import * as swipesService from '../src/modules/swipes/swipes.service.js';
 import * as teamsService from '../src/modules/teams/teams.service.js';
@@ -290,21 +293,24 @@ describe('Privacy & Organiser Authorization', () => {
     };
 
     vi.spyOn(Block, 'exists').mockResolvedValue(null);
-    vi.spyOn(User, 'findById').mockReturnValue({
+    const findOneSpy = vi.spyOn(User, 'findOne').mockReturnValue({
       populate: async () => targetUser,
     });
 
-    // Not matched yet
+    // Not matched yet (by ID)
     vi.spyOn(Match, 'exists').mockResolvedValueOnce(null);
     const beforeMatch = await profileService.getPublicOrMatchedProfile(ID_A, ID_B);
     expect(beforeMatch.links).toBeUndefined();
     expect(beforeMatch.email).toBeUndefined();
+    expect(beforeMatch.isMatched).toBe(false);
 
-    // Matched
+    // Matched (by username)
     vi.spyOn(Match, 'exists').mockResolvedValueOnce({ _id: 'm1' });
-    const afterMatch = await profileService.getPublicOrMatchedProfile(ID_A, ID_B);
+    const afterMatch = await profileService.getPublicOrMatchedProfile(ID_A, 'sara_dev');
+    expect(findOneSpy).toHaveBeenLastCalledWith({ username: 'sara_dev' });
     expect(afterMatch.links.github).toBe('https://github.com/sara');
     expect(afterMatch.email).toBeUndefined();
+    expect(afterMatch.isMatched).toBe(true);
   });
 
   it('prevents non-owner organisers from exporting another organiser event CSV', async () => {
@@ -363,5 +369,85 @@ describe('Privacy & Organiser Authorization', () => {
       status: 400,
       code: 'VALIDATION_ERROR',
     });
+  });
+
+  it('returns pendingInvites & joinRequests in getTeamById, maps RESOLVED report status, toggles skill active flag, and computes organiser roleSupplyDemand', async () => {
+    vi.spyOn(Team, 'findById').mockReturnValue({
+      populate: () => ({
+        populate: () => ({
+          lean: async () => ({ _id: TEAM_ID, eventId: EVENT_ID, name: 'Alpha', captainId: ID_A, members: [] }),
+        }),
+      }),
+    });
+    vi.spyOn(Invite, 'find').mockReturnValue({
+      populate: () => ({
+        sort: () => ({
+          lean: async () => [{ _id: INVITE_ID, toUser: { _id: ID_B, name: 'Sara' }, status: 'PENDING' }],
+        }),
+      }),
+    });
+    vi.spyOn(JoinRequest, 'find').mockReturnValue({
+      populate: () => ({
+        sort: () => ({
+          lean: async () => [{ _id: '507f1f77bcf86cd799439051', fromUser: { _id: ID_B, name: 'Sara' }, status: 'PENDING' }],
+        }),
+      }),
+    });
+
+    const teamDetail = await teamsService.getTeamById(TEAM_ID);
+    expect(teamDetail.pendingInvites).toHaveLength(1);
+    expect(teamDetail.pendingInvites[0].user.name).toBe('Sara');
+    expect(teamDetail.joinRequests).toHaveLength(1);
+    expect(teamDetail.joinRequests[0].user.name).toBe('Sara');
+
+    const reportUpdateSpy = vi.spyOn(Report, 'findByIdAndUpdate').mockReturnValue({
+      populate: () => ({
+        populate: () => ({
+          lean: async () => ({ _id: INVITE_ID, status: 'ACTIONED', reportedUserId: { _id: ID_B, name: 'Sara' } }),
+        }),
+      }),
+    });
+    const resolved = await safetyService.updateReportStatusAdmin(INVITE_ID, 'RESOLVED');
+    expect(reportUpdateSpy).toHaveBeenCalledWith(INVITE_ID, { $set: { status: 'ACTIONED' } }, { new: true });
+    expect(resolved.targetUserId._id).toBe(ID_B);
+
+    const skillSpy = vi.spyOn(Skill, 'findByIdAndUpdate').mockReturnValue({
+      lean: async () => ({ _id: ID_A, name: 'React', active: false }),
+    });
+    const updatedSkill = await safetyService.updateSkillAdmin(ID_A, { active: false });
+    expect(skillSpy).toHaveBeenCalledWith(ID_A, { $set: { active: false } }, { new: true });
+    expect(updatedSkill.active).toBe(false);
+
+    vi.spyOn(Event, 'findById').mockReturnValue({
+      lean: async () => ({ _id: EVENT_ID, name: 'Hack', organiserId: ID_A, participants: [ID_A, ID_B] }),
+    });
+    vi.spyOn(User, 'find').mockReturnValue({
+      select: () => ({
+        lean: async () => [
+          { _id: ID_A, name: 'Aman', roles: ['FRONTEND'], lookingForRoles: ['BACKEND'] },
+          { _id: ID_B, name: 'Sara', roles: ['BACKEND'], lookingForRoles: ['FRONTEND'] },
+        ],
+      }),
+    });
+    vi.spyOn(Team, 'find').mockReturnValue({
+      select: () => ({
+        lean: async () => [{ _id: TEAM_ID, name: 'Alpha', status: 'OPEN', members: [ID_A], maxSize: 4, openRoles: ['DESIGN'] }],
+      }),
+    });
+    vi.spyOn(Match, 'countDocuments').mockResolvedValue(1);
+    vi.spyOn(Swipe, 'countDocuments').mockResolvedValue(2);
+    vi.spyOn(TeamMembership, 'find').mockReturnValue({
+      select: () => ({ lean: async () => [{ userId: ID_A }] }),
+    });
+
+    const stats = await organiserService.getEventStats(EVENT_ID, { _id: ID_A, role: 'ORGANISER' });
+    expect(stats.teamsList).toHaveLength(1);
+    expect(stats.soloBuildersList).toHaveLength(1);
+    expect(stats.soloBuildersList[0].name).toBe('Sara');
+    expect(stats.roleSupplyDemand).toEqual([
+      { role: 'BACKEND', supply: 1, demand: 1 },
+      { role: 'DESIGN', supply: 0, demand: 1 },
+      { role: 'FRONTEND', supply: 1, demand: 1 },
+    ]);
   });
 });
