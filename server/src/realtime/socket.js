@@ -4,6 +4,7 @@ import {
   markMatchMessagesRead,
   persistMessage,
 } from '../modules/chat/chat.service.js';
+import env from '../config/env.js';
 
 const defaultGetUserId = (claims) => claims?.sub ?? claims?.userId ?? claims?.id;
 
@@ -26,7 +27,15 @@ export function initializeSocket(
     throw new TypeError('initializeSocket requires the shared verifyToken function');
   }
 
-  const io = new Server(httpServer, socketOptions);
+  const { cors: customCors, ...customOptions } = socketOptions || {};
+  const io = new Server(httpServer, {
+    ...customOptions,
+    cors: {
+      ...customCors,
+      origin: env.CLIENT_URL,
+      credentials: true,
+    },
+  });
   ioInstance = io;
 
   io.use(async (socket, next) => {

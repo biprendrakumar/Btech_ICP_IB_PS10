@@ -3,14 +3,15 @@ import { createServer } from "node:http";
 import { afterEach, test } from "node:test";
 import { io as createClient } from "socket.io-client";
 import { initializeSocket, userRoom } from "../socket.js";
+import env from "../../config/env.js";
 
 const clients = new Set();
 let httpServer;
 let socketServer;
 
-async function startSocketServer(verifyToken) {
+async function startSocketServer(verifyToken, socketOptions) {
   httpServer = createServer();
-  socketServer = initializeSocket(httpServer, { verifyToken });
+  socketServer = initializeSocket(httpServer, { verifyToken, socketOptions });
   await new Promise((resolve) => httpServer.listen(0, "127.0.0.1", resolve));
   const { port } = httpServer.address();
   return `http://127.0.0.1:${port}`;
@@ -48,6 +49,15 @@ test("requires the shared JWT verifier", () => {
     () => initializeSocket(createServer()),
     /requires the shared verifyToken function/,
   );
+});
+
+test("uses CLIENT_URL and credentialed CORS even when socket options request a wildcard", async () => {
+  await startSocketServer(async () => ({ sub: "user-1" }), {
+    cors: { origin: "*", credentials: false },
+  });
+
+  assert.equal(socketServer.opts.cors.origin, env.CLIENT_URL);
+  assert.equal(socketServer.opts.cors.credentials, true);
 });
 
 test("rejects sockets without a token", async () => {
