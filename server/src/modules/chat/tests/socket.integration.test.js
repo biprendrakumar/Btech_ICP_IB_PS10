@@ -184,29 +184,37 @@ describe('Socket.IO chat integration with MongoDB', () => {
     expect(deliveries).toHaveLength(1);
     expect(await Message.countDocuments({ matchId: match._id })).toBe(1);
 
+    const outsiderError = waitFor(clientOutsider, 'chat:error');
     const outsiderAck = await emitWithAck(clientOutsider, 'chat:message', {
       matchId: String(match._id),
       text: 'Unauthorized',
       clientId: 'outsider-message',
     });
     expect(outsiderAck).toMatchObject({ success: false, error: { code: 'FORBIDDEN' } });
+    expect(await outsiderError).toMatchObject({ code: 'FORBIDDEN' });
 
+    const senderError = waitFor(clientA, 'chat:error');
     const invalidAck = await emitWithAck(clientA, 'chat:message', {
       matchId: String(match._id),
       text: '   ',
       clientId: 'invalid-message',
     });
     expect(invalidAck).toMatchObject({ success: false, error: { code: 'VALIDATION_ERROR' } });
+    expect(await senderError).toMatchObject({ code: 'VALIDATION_ERROR' });
+    await delay(40);
+    expect(deliveries).toHaveLength(1);
     expect(await Message.countDocuments({ matchId: match._id })).toBe(1);
   });
 
   it('sends validated typing state only to the authorized peer', async () => {
     const clientA = connect(tokenA);
     const clientB = connect(tokenB);
+    const secondClientB = connect(tokenB);
     const clientOutsider = connect(outsiderToken);
     await Promise.all([
       waitFor(clientA, 'connect'),
       waitFor(clientB, 'connect'),
+      waitFor(secondClientB, 'connect'),
       waitFor(clientOutsider, 'connect'),
     ]);
 
@@ -215,12 +223,14 @@ describe('Socket.IO chat integration with MongoDB', () => {
       senderEchoes += 1;
     });
     const typingDelivery = waitFor(clientB, 'chat:typing');
+    const secondTypingDelivery = waitFor(secondClientB, 'chat:typing');
     const typingAck = await emitWithAck(clientA, 'chat:typing', {
       matchId: String(match._id),
       isTyping: true,
     });
     expect(typingAck.success).toBe(true);
     expect(await typingDelivery).toMatchObject({ matchId: String(match._id), isTyping: true });
+    expect(await secondTypingDelivery).toMatchObject({ matchId: String(match._id), isTyping: true });
 
     const stopDelivery = waitFor(clientB, 'chat:typing');
     await emitWithAck(clientA, 'chat:typing', {
@@ -275,6 +285,10 @@ describe('Socket.IO chat integration with MongoDB', () => {
       waitFor(clientOutsider, 'connect'),
     ]);
 
+    let receiptCount = 0;
+    clientB.on('chat:read', () => {
+      receiptCount += 1;
+    });
     const receiptDelivery = waitFor(clientB, 'chat:read');
     const receiptAck = await emitWithAck(clientA, 'chat:read', {
       matchId: String(match._id),
@@ -300,10 +314,14 @@ describe('Socket.IO chat integration with MongoDB', () => {
       error: { code: 'VALIDATION_ERROR' },
     });
 
+    const unauthorizedError = waitFor(clientOutsider, 'chat:error');
     const unauthorized = await emitWithAck(clientOutsider, 'chat:read', {
       matchId: String(match._id),
     });
     expect(unauthorized).toMatchObject({ success: false, error: { code: 'FORBIDDEN' } });
+    expect(await unauthorizedError).toMatchObject({ code: 'FORBIDDEN' });
+    await delay(40);
+    expect(receiptCount).toBe(1);
     const savedOwn = await Message.findById(ownMessage._id).lean();
     expect(savedOwn.readBy.map(String)).not.toContain(String(outsider._id));
   });
@@ -332,15 +350,22 @@ describe('Socket.IO chat integration with MongoDB', () => {
 
   it('delivers notifications only to the addressed authenticated user rooms', async () => {
     const clientB = connect(tokenB);
+    const secondClientB = connect(tokenB);
     const clientOutsider = connect(outsiderToken);
-    await Promise.all([waitFor(clientB, 'connect'), waitFor(clientOutsider, 'connect')]);
+    await Promise.all([
+      waitFor(clientB, 'connect'),
+      waitFor(secondClientB, 'connect'),
+      waitFor(clientOutsider, 'connect'),
+    ]);
 
     const payload = { title: 'Private notification', body: 'For user B only' };
     const delivery = waitFor(clientB, 'notify');
+    const secondDelivery = waitFor(secondClientB, 'notify');
     const emittedCount = await emitToUsers([userB._id, userB._id], 'notify', payload);
 
     expect(emittedCount).toBe(1);
     expect(await delivery).toEqual(payload);
+    expect(await secondDelivery).toEqual(payload);
     let outsiderReceived = false;
     clientOutsider.once('notify', () => {
       outsiderReceived = true;
