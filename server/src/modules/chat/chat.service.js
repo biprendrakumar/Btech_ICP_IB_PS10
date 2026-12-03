@@ -22,7 +22,11 @@ function encodeMessageCursor(msg) {
 }
 
 function decodeMessageCursor(cursor) {
-  if (!cursor || typeof cursor !== 'string') return null;
+  if (cursor === undefined || cursor === null) return null;
+  if (typeof cursor !== 'string' || cursor.length === 0) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid message cursor');
+  }
+
   try {
     const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
     if (parsed?.createdAt && isValidObjectIdString(String(parsed.id))) {
@@ -32,9 +36,9 @@ function decodeMessageCursor(cursor) {
       }
     }
   } catch {
-    return null;
+    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid message cursor');
   }
-  return null;
+  throw new AppError(400, 'VALIDATION_ERROR', 'Invalid message cursor');
 }
 
 export function formatMessageDto(msg, peerId = null) {
@@ -168,7 +172,11 @@ export async function listMatches(userId) {
 
 export async function getMatchMessages(userId, matchId, { cursor = null, limit = 30 } = {}) {
   const { match, peerId } = await assertAuthorizedMatch(userId, matchId);
-  const safeLimit = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 30));
+  const parsedLimit = Number(limit);
+  if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 100) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Message limit must be an integer from 1 to 100');
+  }
+  const safeLimit = parsedLimit;
 
   const query = { matchId: match._id };
   const decodedCursor = decodeMessageCursor(cursor);
@@ -213,17 +221,16 @@ export async function persistMessage({ userId, matchId, text, clientId }) {
   if (!cleanText || cleanText.length > 2000) {
     throw new AppError(400, 'VALIDATION_ERROR', 'Message text must be between 1 and 2000 characters');
   }
-  if (!cleanClientId) {
-    throw new AppError(400, 'VALIDATION_ERROR', 'clientId is required for message deduplication');
+  if (!cleanClientId || cleanClientId.length > 128) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'clientId must be between 1 and 128 characters');
   }
   if (BLOCKED_SHORTENER_RE.test(cleanText)) {
     throw new AppError(400, 'BLOCKED_URL_SHORTENER', 'URL shorteners are not allowed in chat messages');
   }
 
   const { peerId } = await assertAuthorizedMatch(userId, matchId);
-
-  let messageDoc;
-  let isDuplicate = false;
+let messageDoc;
+let isDuplicate;
 
   try {
     const res = await Message.findOneAndUpdate(
@@ -244,10 +251,15 @@ export async function persistMessage({ userId, matchId, text, clientId }) {
   } catch (err) {
     if (err?.code === 11000) {
       messageDoc = await Message.findOne({ matchId, from: userId, clientId: cleanClientId }).lean();
+      if (!messageDoc) throw err;
       isDuplicate = true;
     } else {
       throw err;
     }
+  }
+
+  if (!messageDoc) {
+    throw new AppError(500, 'MESSAGE_PERSIST_FAILED', 'Unable to persist message');
   }
 
   if (!isDuplicate && messageDoc) {
@@ -265,15 +277,34 @@ export async function persistMessage({ userId, matchId, text, clientId }) {
 }
 
 export async function markMatchMessagesRead({ userId, matchId, upToMessageId = null }) {
-  const { peerId } = await assertAuthorizedMatch(userId, matchId);
+  const { match, peerId } = await assertAuthorizedMatch(userId, matchId);
 
   const filter = {
-    matchId,
+    matchId: match._id,
     from: { $ne: userId },
     readBy: { $ne: userId },
   };
-  if (upToMessageId && isValidObjectIdString(String(upToMessageId))) {
-    filter._id = { $lte: new mongoose.Types.ObjectId(String(upToMessageId)) };
+  if (upToMessageId !== null && upToMessageId !== undefined) {
+    if (typeof upToMessageId !== 'string' || !isValidObjectIdString(upToMessageId)) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Invalid message ID');
+    }
+
+    const boundary = await Message.findOne({
+      _id: upToMessageId,
+      matchId: match._id,
+      from: { $ne: userId },
+    })
+      .select('_id createdAt')
+      .lean();
+
+    if (!boundary) {
+      throw new AppError(404, 'MESSAGE_NOT_FOUND', 'Message not found in this match');
+    }
+
+    filter.$or = [
+      { createdAt: { $lt: boundary.createdAt } },
+      { createdAt: boundary.createdAt, _id: { $lte: boundary._id } },
+    ];
   }
 
   await Message.updateMany(filter, { $addToSet: { readBy: userId } });

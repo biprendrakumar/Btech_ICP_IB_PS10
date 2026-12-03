@@ -8,7 +8,7 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "seed": "node scripts/seed.js",
-    "test": "vitest run && node --test src/realtime/tests/socket.test.js",
+    "test": "vitest run && vitest run --dir src/modules/chat && node --test src/realtime/tests/socket.test.js",
     "lint": "eslint src scripts"
   },
   "dependencies": {
@@ -25,6 +25,9 @@
     "zod": "^3.23.8"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
     "socket.io-client": "^4.8.4",
     "supertest": "^7.0.0",
     "vitest": "^2.1.4"
