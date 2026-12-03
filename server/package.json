@@ -8,7 +8,7 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "seed": "node scripts/seed.js",
-    "test": "vitest run && node --test src/realtime/tests/socket.test.js",
+    "test": "vitest run && vitest run --dir src/modules/chat && node --test src/realtime/tests/socket.test.js",
     "lint": "eslint src scripts"
   },
   "dependencies": {
