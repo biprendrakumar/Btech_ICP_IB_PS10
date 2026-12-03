@@ -43,6 +43,13 @@ afterEach(async () => {
   }
 });
 
+test("requires the shared JWT verifier", () => {
+  assert.throws(
+    () => initializeSocket(createServer()),
+    /requires the shared verifyToken function/,
+  );
+});
+
 test("rejects sockets without a token", async () => {
   const url = await startSocketServer(async () => ({ sub: "user-1" }));
   const client = connect(url);
@@ -58,6 +65,32 @@ test("rejects tokens rejected by the shared verifier", async () => {
 
   await assert.rejects(waitFor(client, "connect"), /Authentication failed/);
 });
+
+test("rejects expired tokens rejected by the shared verifier", async () => {
+  const url = await startSocketServer(async () => {
+    throw new Error("token expired");
+  });
+  const client = connect(url, "expired");
+
+  await assert.rejects(waitFor(client, "connect"), /Authentication failed/);
+});
+
+for (const [claim, userId] of [
+  ["sub", "subject-user"],
+  ["userId", "user-id-user"],
+  ["id", "id-user"],
+]) {
+  test(`uses the ${claim} claim for the authenticated user room`, async () => {
+    const url = await startSocketServer(async () => ({ [claim]: userId }));
+    const client = connect(url, "valid");
+
+    await waitFor(client, "connect");
+
+    const sockets = await socketServer.in(userRoom(userId)).fetchSockets();
+    assert.equal(sockets.length, 1);
+    assert.equal(sockets[0].data.userId, userId);
+  });
+}
 
 test("authenticates users and places multiple connections in their user room", async () => {
   const url = await startSocketServer(async (token) => ({ sub: token }));
