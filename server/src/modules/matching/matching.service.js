@@ -5,14 +5,19 @@ const {
   computeTeamCompatibility,
   computeRankingScore,
   normalizeStringSet,
+  normalizeSkillMap,
+  normalizeAvailability,
 } = require('./matching.scoring');
 const {
   matchingCache,
   canonicalizeFilters,
   buildDeckCacheKey,
+  encodeCursorOffset,
 } = require('./matching.cache');
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_CANDIDATES_TO_SCORE = 500;
+const MAX_DECK_SIZE = 50;
 
 function createHttpError(statusCode, code, message) {
   const err = new Error(message);
@@ -26,21 +31,28 @@ function getDefaultModels() {
 }
 
 /**
- * Strips private contact links and auth metadata before returning user objects in a deck.
+ * Strips private contact links, email, and auth fields before returning users in a deck.
  * Contact links are never exposed prior to a mutual match.
- * @param {object} user
- * @returns {object}
  */
 function sanitizeUserForDeck(user) {
   return {
     _id: user._id,
     name: user.name,
+    username: user.username || null,
+    photoUrl: user.photoUrl || null,
+    headline: user.headline || user.bio || '',
     bio: user.bio || '',
+    roles: Array.isArray(user.roles) ? user.roles : [],
+    lookingForRoles: Array.isArray(user.lookingForRoles)
+      ? user.lookingForRoles
+      : Array.isArray(user.needs)
+        ? user.needs
+        : [],
     skills: Array.isArray(user.skills) ? user.skills : [],
     interests: Array.isArray(user.interests) ? user.interests : [],
-    experienceYears: user.experienceYears ?? null,
-    experienceLevel: user.experienceLevel || null,
-    lookingForRoles: Array.isArray(user.lookingForRoles) ? user.lookingForRoles : [],
+    experienceLevel: user.experienceLevel ?? user.experienceYears ?? null,
+    college: user.college || null,
+    city: user.city || null,
     availability: Array.isArray(user.availability) ? user.availability : [],
     lastActiveAt: user.lastActiveAt || null,
   };
@@ -48,9 +60,6 @@ function sanitizeUserForDeck(user) {
 
 /**
  * Strips private member fields from team member summaries inside a team deck item.
- * @param {object} team
- * @param {object[]} members
- * @returns {object}
  */
 function sanitizeTeamForDeck(team, members = []) {
   return {
@@ -58,39 +67,39 @@ function sanitizeTeamForDeck(team, members = []) {
     eventId: team.eventId,
     name: team.name,
     description: team.description || '',
-    leaderId: team.leaderId,
+    leaderId: team.leaderId || team.captainId || null,
     maxSize: team.maxSize,
-    memberCount: team.memberCount,
+    memberCount: team.memberCount ?? members.length,
     openRoles: Array.isArray(team.openRoles) ? team.openRoles : [],
     requiredSkills: Array.isArray(team.requiredSkills) ? team.requiredSkills : [],
-    isOpen: Boolean(team.isOpen),
+    status: team.status || (team.isOpen === false ? 'FULL' : 'OPEN'),
+    isOpen: team.isOpen !== false && (!team.status || team.status === 'OPEN'),
     lastActiveAt: team.lastActiveAt || team.updatedAt || null,
     members: members.map((m) => ({
       _id: m._id,
       name: m.name,
+      photoUrl: m.photoUrl || null,
+      roles: Array.isArray(m.roles) ? m.roles : [],
       skills: Array.isArray(m.skills) ? m.skills : [],
-      lookingForRoles: Array.isArray(m.lookingForRoles) ? m.lookingForRoles : [],
       role: m.teamRole || null,
     })),
   };
 }
 
 /**
- * Determines whether an existing Swipe record still blocks a candidate from appearing.
+ * Determines whether an existing Swipe record still blocks a candidate.
  * PASS records become eligible again after 7 days without duplicating the Swipe document.
- * @param {object|null|undefined} swipe
- * @param {Date} now
- * @returns {boolean}
  */
 function isSwipeStillBlocking(swipe, now = new Date()) {
   if (!swipe || swipe.action === 'UNDONE') return false;
-  if (swipe.action === 'LIKE') return true;
+  if (swipe.action === 'LIKE' || swipe.action === 'SUPER') return true;
   if (swipe.action === 'PASS') {
     if (swipe.cooldownUntil) {
       return new Date(swipe.cooldownUntil).getTime() > now.getTime();
     }
-    if (swipe.swipedAt) {
-      return new Date(swipe.swipedAt).getTime() + SEVEN_DAYS_MS > now.getTime();
+    const ts = swipe.swipedAt || swipe.createdAt;
+    if (ts) {
+      return new Date(ts).getTime() + SEVEN_DAYS_MS > now.getTime();
     }
     return true;
   }
@@ -107,19 +116,50 @@ function compareDeckEntries(a, b) {
   if (b.compatibilityScore !== a.compatibilityScore) {
     return b.compatibilityScore - a.compatibilityScore;
   }
-  return String(a.target._id).localeCompare(String(b.target._id));
+  return String(a.id).localeCompare(String(b.id));
 }
 
 function matchesRoleFilter(candidateRoles, roleFilter) {
   if (!roleFilter) return true;
-  const roles = normalizeStringSet(candidateRoles);
-  return roles.has(roleFilter);
+  return normalizeStringSet(candidateRoles).has(roleFilter);
 }
 
-function matchesSkillsFilter(candidateSkills, skillFilters) {
+function matchesSkillsFilter(candidateSkills, skillFilters, minSkillLevel = 0) {
+  const skillMap = normalizeSkillMap(candidateSkills);
+  if (minSkillLevel > 0) {
+    let meetsLevel = false;
+    for (const lvl of skillMap.values()) {
+      if (lvl >= minSkillLevel) {
+        meetsLevel = true;
+        break;
+      }
+    }
+    if (!meetsLevel) return false;
+  }
   if (!skillFilters || skillFilters.length === 0) return true;
-  const skills = normalizeStringSet(candidateSkills);
-  return skillFilters.every((reqSkill) => skills.has(reqSkill));
+  return skillFilters.every((reqSkill) => skillMap.has(reqSkill));
+}
+
+function matchesAvailabilityFilter(candidateAvailability, requiredAvailability) {
+  if (!requiredAvailability || requiredAvailability.length === 0) return true;
+  const candSlots = normalizeAvailability(candidateAvailability);
+  return requiredAvailability.some((slot) => candSlots.has(slot));
+}
+
+function matchesRemoteFilter(viewer, candidate, remoteFilter) {
+  if (!remoteFilter) return true;
+  if (remoteFilter === 'in-person' || remoteFilter === 'local') {
+    const sameCollege =
+      viewer.college &&
+      candidate.college &&
+      viewer.college.trim().toLowerCase() === candidate.college.trim().toLowerCase();
+    const sameCity =
+      viewer.city &&
+      candidate.city &&
+      viewer.city.trim().toLowerCase() === candidate.city.trim().toLowerCase();
+    return Boolean(sameCollege || sameCity);
+  }
+  return true;
 }
 
 async function runQuery(queryOrResult) {
@@ -131,17 +171,7 @@ async function runQuery(queryOrResult) {
 
 /**
  * Generates the personalized, deterministically paginated recommendation deck
- * for either individual teammates (`type=user`) or open teams (`type=team`).
- *
- * @param {{
- *   userId: string,
- *   eventId: string,
- *   filters?: object,
- *   models?: object,
- *   cache?: object,
- *   now?: Date,
- *   recordImpressions?: boolean
- * }} params
+ * for builders (`type=user`), teams (`type=team`), or combined (`type=all`).
  */
 async function getDeck({
   userId,
@@ -153,8 +183,8 @@ async function getDeck({
   recordImpressions = true,
 }) {
   const canonical = canonicalizeFilters(filters);
-  if (canonical.type !== 'user' && canonical.type !== 'team') {
-    throw createHttpError(400, 'INVALID_DECK_TYPE', 'Deck type must be either "user" or "team"');
+  if (!['all', 'user', 'team'].includes(canonical.type)) {
+    throw createHttpError(400, 'INVALID_DECK_TYPE', 'Deck type must be "all", "user", or "team"');
   }
 
   const cacheKey = buildDeckCacheKey({ userId, eventId, filters: canonical });
@@ -185,9 +215,25 @@ async function getDeck({
     throw createHttpError(403, 'EVENT_NOT_APPROVED', 'Event is not approved for matching');
   }
 
-  const viewerParticipant = await runQuery(
-    EventParticipant.findOne({ eventId, userId })
-  );
+  const deadlinePassed =
+    Boolean(event.teamDeadline) && new Date(event.teamDeadline).getTime() < now.getTime();
+  if (deadlinePassed) {
+    return {
+      items: [],
+      meta: {
+        page: canonical.page,
+        limit: canonical.limit,
+        total: 0,
+        totalPages: 0,
+        hasMore: false,
+        nextCursor: null,
+        deadlinePassed: true,
+        cached: false,
+      },
+    };
+  }
+
+  const viewerParticipant = await runQuery(EventParticipant.findOne({ eventId, userId }));
   if (!viewerParticipant || viewerParticipant.status !== 'approved') {
     throw createHttpError(
       403,
@@ -196,12 +242,27 @@ async function getDeck({
     );
   }
 
-  const viewer = await runQuery(User.findById(userId));
-  if (!viewer) {
+  const viewerDoc = await runQuery(User.findById(userId));
+  if (!viewerDoc) {
     throw createHttpError(404, 'USER_NOT_FOUND', 'User not found');
   }
+  if (viewerDoc.isBanned) {
+    throw createHttpError(403, 'USER_BANNED', 'Banned users cannot access matching decks');
+  }
 
-  // Gather blocks in both directions, active matches, and prior swipes in this event
+  // Merge per-event participant needs/availability overrides if present
+  const viewer = {
+    ...viewerDoc,
+    lookingForRoles:
+      viewerParticipant.preferredRoles?.length > 0
+        ? viewerParticipant.preferredRoles
+        : viewerDoc.lookingForRoles || viewerDoc.needs || [],
+    availability:
+      viewerParticipant.availabilityOverride?.length > 0
+        ? viewerParticipant.availabilityOverride
+        : viewerDoc.availability || [],
+  };
+
   const [blocks, matches, swipes] = await Promise.all([
     runQuery(
       Block.find({
@@ -219,18 +280,15 @@ async function getDeck({
       Swipe.find({
         eventId,
         fromUser: userId,
-        targetType: canonical.type,
       })
     ),
   ]);
 
   const blockedUserIds = new Set();
   for (const b of blocks || []) {
-    if (String(b.blockerId) === String(userId)) {
-      blockedUserIds.add(String(b.blockedId));
-    } else {
-      blockedUserIds.add(String(b.blockerId));
-    }
+    const blocker = String(b.blockerId || b.blocker);
+    const blocked = String(b.blockedId || b.blocked);
+    blockedUserIds.add(blocker === String(userId) ? blocked : blocker);
   }
 
   const matchedUserIds = new Set();
@@ -242,14 +300,20 @@ async function getDeck({
     }
   }
 
-  const swipeByTarget = new Map();
+  const userSwipeByTarget = new Map();
+  const teamSwipeByTarget = new Map();
   for (const s of swipes || []) {
-    swipeByTarget.set(String(s.targetId), s);
+    const tType = String(s.targetType || 'user').toLowerCase();
+    if (tType === 'team') {
+      teamSwipeByTarget.set(String(s.targetId), s);
+    } else {
+      userSwipeByTarget.set(String(s.targetId), s);
+    }
   }
 
-  let scoredEntries = [];
+  const scoredEntries = [];
 
-  if (canonical.type === 'user') {
+  if (canonical.type === 'all' || canonical.type === 'user') {
     const participants = await runQuery(
       EventParticipant.find({ eventId, status: 'approved' })
     );
@@ -259,9 +323,10 @@ async function getDeck({
         if (cid === String(userId)) return false;
         if (blockedUserIds.has(cid)) return false;
         if (matchedUserIds.has(cid)) return false;
-        if (isSwipeStillBlocking(swipeByTarget.get(cid), now)) return false;
+        if (isSwipeStillBlocking(userSwipeByTarget.get(cid), now)) return false;
         return true;
-      });
+      })
+      .slice(0, MAX_CANDIDATES_TO_SCORE);
 
     const candidates =
       candidateIds.length > 0
@@ -269,36 +334,47 @@ async function getDeck({
         : [];
 
     for (const candidate of candidates || []) {
-      if (!matchesRoleFilter(candidate.lookingForRoles, canonical.role)) continue;
-      if (!matchesSkillsFilter(candidate.skills, canonical.skills)) continue;
+      if (candidate.isBanned) continue;
+      const candRoles = candidate.roles?.length ? candidate.roles : candidate.lookingForRoles;
+      if (!matchesRoleFilter(candRoles, canonical.role)) continue;
+      if (!matchesSkillsFilter(candidate.skills, canonical.skills, canonical.minSkillLevel)) continue;
+      if (!matchesAvailabilityFilter(candidate.availability, canonical.availability)) continue;
+      if (!matchesRemoteFilter(viewer, candidate, canonical.remote)) continue;
 
-      const { compatibilityScore, breakdown } = computeIndividualCompatibility(viewer, candidate);
-      if (compatibilityScore < canonical.minCompatibility) continue;
+      const comp = computeIndividualCompatibility(viewer, candidate);
+      if (comp.compatibilityScore < canonical.minCompatibility) continue;
 
       const cid = String(candidate._id);
-      const priorSwipe = swipeByTarget.get(cid);
+      const priorSwipe = userSwipeByTarget.get(cid);
       const cachedViews = cache ? cache.getViewCount(userId, eventId, 'user', cid) : 0;
       const viewCount = cachedViews + (priorSwipe && priorSwipe.action === 'PASS' ? 1 : 0);
 
-      const { rankingScore, adjustments } = computeRankingScore(compatibilityScore, {
+      const { rankingScore, adjustments } = computeRankingScore(comp.rawScore, {
         lastActiveAt: candidate.lastActiveAt,
         viewCount,
+        availabilityRatio: comp.breakdown.availability,
         now,
       });
 
       scoredEntries.push({
+        type: 'USER',
         targetType: 'user',
+        id: candidate._id,
         target: sanitizeUserForDeck(candidate),
-        compatibilityScore,
-        breakdown,
+        score: comp.score,
+        compatibilityScore: comp.compatibilityScore,
+        why: comp.why,
+        breakdown: comp.breakdown,
         rankingScore,
         adjustments,
       });
     }
-  } else {
+  }
+
+  if (canonical.type === 'all' || canonical.type === 'team') {
     const [teams, memberships] = await Promise.all([
-      runQuery(Team.find({ eventId, isOpen: true })),
-      runQuery(TeamMembership.find({ eventId })),
+      runQuery(Team.find({ eventId })),
+      TeamMembership ? runQuery(TeamMembership.find({ eventId })) : Promise.resolve([]),
     ]);
 
     const viewerTeamIds = new Set();
@@ -308,12 +384,24 @@ async function getDeck({
     for (const tm of memberships || []) {
       const tid = String(tm.teamId);
       const uid = String(tm.userId);
-      if (uid === String(userId)) {
-        viewerTeamIds.add(tid);
-      }
+      if (uid === String(userId)) viewerTeamIds.add(tid);
       if (!memberIdsByTeam.has(tid)) memberIdsByTeam.set(tid, []);
       memberIdsByTeam.get(tid).push({ userId: uid, role: tm.role });
       allMemberUserIds.add(uid);
+    }
+
+    // Fallback support if Team embeds members[] directly without TeamMembership rows
+    for (const team of teams || []) {
+      const tid = String(team._id);
+      if (memberIdsByTeam.has(tid) || !Array.isArray(team.members)) continue;
+      const embedded = [];
+      for (const m of team.members) {
+        const uid = String(m.userId || m._id);
+        if (uid === String(userId)) viewerTeamIds.add(tid);
+        embedded.push({ userId: uid, role: m.role || null });
+        allMemberUserIds.add(uid);
+      }
+      if (embedded.length > 0) memberIdsByTeam.set(tid, embedded);
     }
 
     const memberUsers =
@@ -322,51 +410,62 @@ async function getDeck({
         : [];
     const userById = new Map((memberUsers || []).map((u) => [String(u._id), u]));
 
-    for (const team of teams || []) {
+    for (const team of (teams || []).slice(0, MAX_CANDIDATES_TO_SCORE)) {
       const tid = String(team._id);
+      const isTeamOpen = team.isOpen !== false && (!team.status || team.status === 'OPEN');
+      if (!isTeamOpen) continue;
       if (viewerTeamIds.has(tid)) continue;
-      if (typeof team.maxSize === 'number' && typeof team.memberCount === 'number' && team.memberCount >= team.maxSize) {
-        continue;
-      }
-      if (isSwipeStillBlocking(swipeByTarget.get(tid), now)) continue;
 
       const memberEntries = memberIdsByTeam.get(tid) || [];
-      // Exclude teams containing a blocked user
+      const memberCount = team.memberCount ?? memberEntries.length;
+      if (typeof team.maxSize === 'number' && memberCount >= team.maxSize) continue;
+      if (isSwipeStillBlocking(teamSwipeByTarget.get(tid), now)) continue;
       if (memberEntries.some((m) => blockedUserIds.has(m.userId))) continue;
 
       const teamMembers = memberEntries
         .map((m) => {
           const userDoc = userById.get(m.userId);
-          return userDoc ? { ...userDoc, teamRole: m.role } : null;
+          return userDoc && !userDoc.isBanned ? { ...userDoc, teamRole: m.role } : null;
         })
         .filter(Boolean);
 
       if (!matchesRoleFilter(team.openRoles, canonical.role)) continue;
 
-      const combinedTeamSkills = [
+      const combinedSkills = [
         ...(team.requiredSkills || []),
         ...teamMembers.flatMap((m) => m.skills || []),
       ];
-      if (!matchesSkillsFilter(combinedTeamSkills, canonical.skills)) continue;
+      if (!matchesSkillsFilter(combinedSkills, canonical.skills, canonical.minSkillLevel)) continue;
+      if (
+        canonical.availability.length > 0 &&
+        !teamMembers.some((m) => matchesAvailabilityFilter(m.availability, canonical.availability))
+      ) {
+        continue;
+      }
 
-      const { compatibilityScore, breakdown } = computeTeamCompatibility(viewer, team, teamMembers);
-      if (compatibilityScore < canonical.minCompatibility) continue;
+      const comp = computeTeamCompatibility(viewer, team, teamMembers);
+      if (comp.compatibilityScore < canonical.minCompatibility) continue;
 
-      const priorSwipe = swipeByTarget.get(tid);
+      const priorSwipe = teamSwipeByTarget.get(tid);
       const cachedViews = cache ? cache.getViewCount(userId, eventId, 'team', tid) : 0;
       const viewCount = cachedViews + (priorSwipe && priorSwipe.action === 'PASS' ? 1 : 0);
 
-      const { rankingScore, adjustments } = computeRankingScore(compatibilityScore, {
+      const { rankingScore, adjustments } = computeRankingScore(comp.rawScore, {
         lastActiveAt: team.lastActiveAt || team.updatedAt,
         viewCount,
+        availabilityRatio: comp.breakdown.availability,
         now,
       });
 
       scoredEntries.push({
+        type: 'TEAM',
         targetType: 'team',
+        id: team._id,
         target: sanitizeTeamForDeck(team, teamMembers),
-        compatibilityScore,
-        breakdown,
+        score: comp.score,
+        compatibilityScore: comp.compatibilityScore,
+        why: comp.why,
+        breakdown: comp.breakdown,
         rankingScore,
         adjustments,
       });
@@ -375,25 +474,32 @@ async function getDeck({
 
   scoredEntries.sort(compareDeckEntries);
 
-  const total = scoredEntries.length;
+  // PS10 DECK-1: top 50 ranked candidates, then paginated
+  const topDeck = scoredEntries.slice(0, MAX_DECK_SIZE);
+  const total = topDeck.length;
   const totalPages = total === 0 ? 0 : Math.ceil(total / canonical.limit);
-  const start = (canonical.page - 1) * canonical.limit;
-  const items = scoredEntries.slice(start, start + canonical.limit);
+  const start = canonical.offset;
+  const items = topDeck.slice(start, start + canonical.limit);
+  const nextOffset = start + items.length;
+  const hasMore = nextOffset < total;
 
   const meta = {
     page: canonical.page,
     limit: canonical.limit,
     total,
     totalPages,
-    hasMore: canonical.page < totalPages,
+    hasMore,
+    nextCursor: hasMore ? encodeCursorOffset(nextOffset) : null,
+    deadlinePassed: false,
     cached: false,
   };
 
   if (cache) {
-    const candidateIds =
-      canonical.type === 'user'
-        ? items.map((i) => String(i.target._id))
-        : items.flatMap((i) => (i.target.members || []).map((m) => String(m._id)));
+    const candidateIds = items.flatMap((item) =>
+      item.targetType === 'user'
+        ? [String(item.id)]
+        : (item.target.members || []).map((m) => String(m._id))
+    );
 
     cache.set(
       cacheKey,
@@ -402,12 +508,7 @@ async function getDeck({
     );
 
     if (recordImpressions && items.length > 0) {
-      cache.recordImpressions(
-        userId,
-        eventId,
-        canonical.type,
-        items.map((i) => String(i.target._id))
-      );
+      cache.recordImpressions(userId, eventId, items);
     }
   }
 

@@ -1,7 +1,26 @@
 'use strict';
 
-const DEFAULT_TTL_MS = 60 * 1000;
+const parsedEnvTtl = Number(process.env.DECK_CACHE_SECONDS);
+const DEFAULT_TTL_MS =
+  Number.isFinite(parsedEnvTtl) && parsedEnvTtl > 0 ? parsedEnvTtl * 1000 : 600 * 1000;
 const DEFAULT_MAX_ENTRIES = 1000;
+
+function decodeCursorOffset(cursor) {
+  if (!cursor || typeof cursor !== 'string') return null;
+  try {
+    const decoded = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+    if (decoded && Number.isInteger(decoded.offset) && decoded.offset >= 0) {
+      return decoded.offset;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function encodeCursorOffset(offset) {
+  return Buffer.from(JSON.stringify({ offset }), 'utf8').toString('base64url');
+}
 
 /**
  * Normalizes filter values into a canonical object so equivalent queries
@@ -14,21 +33,48 @@ function canonicalizeFilters(filters = {}) {
     ? [...new Set(filters.skills.map((s) => String(s).trim().toLowerCase()).filter(Boolean))].sort()
     : [];
 
-  const parsedMin = Number(filters.minCompatibility);
+  const availability = Array.isArray(filters.availability)
+    ? [
+        ...new Set(
+          filters.availability.map((a) => String(a).trim().toLowerCase()).filter(Boolean)
+        ),
+      ].sort()
+    : [];
+
+  const parsedMinComp = Number(filters.minCompatibility);
   const minCompatibility =
     filters.minCompatibility !== undefined &&
     filters.minCompatibility !== '' &&
-    Number.isFinite(parsedMin)
-      ? Math.min(100, Math.max(0, parsedMin))
+    Number.isFinite(parsedMinComp)
+      ? Math.min(100, Math.max(0, parsedMinComp))
       : 0;
 
+  const parsedMinSkill = Number(filters.minSkillLevel);
+  const minSkillLevel =
+    filters.minSkillLevel !== undefined &&
+    filters.minSkillLevel !== '' &&
+    Number.isFinite(parsedMinSkill)
+      ? Math.min(5, Math.max(1, parsedMinSkill))
+      : 0;
+
+  const limit = Math.min(50, Math.max(1, Number.parseInt(filters.limit, 10) || 20));
+  const cursorOffset = decodeCursorOffset(filters.cursor);
+  const page =
+    cursorOffset !== null
+      ? Math.floor(cursorOffset / limit) + 1
+      : Math.max(1, Number.parseInt(filters.page, 10) || 1);
+
   return {
-    type: filters.type ? String(filters.type).trim().toLowerCase() : 'user',
+    type: filters.type ? String(filters.type).trim().toLowerCase() : 'all',
     role: filters.role ? String(filters.role).trim().toLowerCase() : '',
     skills,
+    availability,
+    remote: filters.remote ? String(filters.remote).trim().toLowerCase() : '',
+    minSkillLevel,
     minCompatibility,
-    page: Math.max(1, Number.parseInt(filters.page, 10) || 1),
-    limit: Math.min(50, Math.max(1, Number.parseInt(filters.limit, 10) || 10)),
+    page,
+    limit,
+    offset: cursorOffset !== null ? cursorOffset : (page - 1) * limit,
   };
 }
 
@@ -60,7 +106,6 @@ class MatchingDeckCache {
       this.store.delete(key);
       return null;
     }
-    // Refresh insertion order for basic LRU eviction
     this.store.delete(key);
     this.store.set(key, entry);
     return entry.value;
@@ -82,10 +127,6 @@ class MatchingDeckCache {
     });
   }
 
-  /**
-   * Invalidates all cached decks for a specific (userId, eventId) pair.
-   * Call after swipes, swipe undo, or team membership changes.
-   */
   invalidateUserEventDeck(userId, eventId) {
     const uid = String(userId);
     const eid = String(eventId);
@@ -96,10 +137,6 @@ class MatchingDeckCache {
     }
   }
 
-  /**
-   * Invalidates all cached decks involving a user (as viewer or candidate scope).
-   * Call after profile updates or user blocks.
-   */
   invalidateUserDecks(userId) {
     const uid = String(userId);
     for (const [key, entry] of this.store.entries()) {
@@ -109,10 +146,6 @@ class MatchingDeckCache {
     }
   }
 
-  /**
-   * Invalidates all cached decks for an event.
-   * Call after event approval or team roster updates.
-   */
   invalidateEventDecks(eventId) {
     const eid = String(eventId);
     for (const [key, entry] of this.store.entries()) {
@@ -127,8 +160,11 @@ class MatchingDeckCache {
     return this.impressions.get(key) || 0;
   }
 
-  recordImpressions(userId, eventId, targetType, targetIds) {
-    for (const targetId of targetIds) {
+  recordImpressions(userId, eventId, items = []) {
+    for (const item of items) {
+      const targetType = item.targetType || String(item.type || '').toLowerCase();
+      const targetId = item.id || item.target?._id;
+      if (!targetType || !targetId) continue;
       const key = `${String(userId)}:${String(eventId)}:${targetType}:${String(targetId)}`;
       this.impressions.set(key, (this.impressions.get(key) || 0) + 1);
     }
@@ -154,4 +190,6 @@ module.exports = {
   matchingCache,
   canonicalizeFilters,
   buildDeckCacheKey,
+  decodeCursorOffset,
+  encodeCursorOffset,
 };

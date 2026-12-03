@@ -2,18 +2,32 @@
 
 const matchingService = require('./matching.service');
 
-function parseSkillsParam(rawSkills) {
-  if (!rawSkills) return [];
-  const items = Array.isArray(rawSkills) ? rawSkills : String(rawSkills).split(',');
+function parseListParam(raw) {
+  if (!raw) return [];
+  const items = Array.isArray(raw) ? raw : String(raw).split(',');
   return items.map((s) => String(s).trim()).filter(Boolean);
 }
 
 function parseDeckQuery(query = {}) {
   const filters = {
-    type: query.type ? String(query.type).trim().toLowerCase() : 'user',
+    type: query.type ? String(query.type).trim().toLowerCase() : 'all',
     role: query.role ? String(query.role).trim() : '',
-    skills: parseSkillsParam(query.skills),
+    skills: parseListParam(query.skills),
+    availability: parseListParam(query.availability),
+    remote: query.remote ? String(query.remote).trim().toLowerCase() : '',
+    cursor: query.cursor ? String(query.cursor).trim() : '',
   };
+
+  if (query.minSkillLevel !== undefined && query.minSkillLevel !== '') {
+    const level = Number(query.minSkillLevel);
+    if (!Number.isFinite(level) || level < 1 || level > 5) {
+      const err = new Error('minSkillLevel must be a number between 1 and 5');
+      err.statusCode = 400;
+      err.code = 'INVALID_QUERY';
+      throw err;
+    }
+    filters.minSkillLevel = level;
+  }
 
   if (query.minCompatibility !== undefined && query.minCompatibility !== '') {
     const min = Number(query.minCompatibility);
