@@ -4,7 +4,7 @@ import Block from '../../../models/Block.js';
 import Match from '../../../models/Match.js';
 import Message from '../../../models/Message.js';
 import User from '../../../models/User.js';
-import { markMatchMessagesRead, persistMessage } from '../chat.service.js';
+import { getMatchMessages, markMatchMessagesRead, persistMessage } from '../chat.service.js';
 
 const TEST_MONGO_URI =
   process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/teamup_realtime_integration_test';
@@ -160,6 +160,51 @@ describe('chat service MongoDB integration', () => {
     expect(await Message.countDocuments({ matchId: match._id })).toBe(1);
     const inserted = [first, second].find((result) => !result.isDuplicate);
     expect((await Message.findById(first.message._id).lean()).text).toBe(inserted.message.text);
+  });
+
+  it('paginates history chronologically and rejects invalid cursors or unauthorized users', async () => {
+    const first = await Message.create({
+      matchId: match._id,
+      from: userB._id,
+      text: 'First',
+      clientId: 'history-first',
+      createdAt: new Date('2026-02-01T10:00:00.000Z'),
+    });
+    const second = await Message.create({
+      matchId: match._id,
+      from: userA._id,
+      text: 'Second',
+      clientId: 'history-second',
+      createdAt: new Date('2026-02-01T10:01:00.000Z'),
+    });
+
+    const pageOne = await getMatchMessages(userA._id, String(match._id), { limit: 1 });
+    expect(pageOne.messages.map((message) => message._id)).toEqual([String(second._id)]);
+    expect(pageOne.nextCursor).toBeTruthy();
+
+    const pageTwo = await getMatchMessages(userA._id, String(match._id), {
+      cursor: pageOne.nextCursor,
+      limit: 1,
+    });
+    expect(pageTwo.messages.map((message) => message._id)).toEqual([String(first._id)]);
+    expect(pageTwo.nextCursor).toBeNull();
+
+    await expect(
+      getMatchMessages(userA._id, String(match._id), { cursor: 'malformed-cursor' })
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(
+      getMatchMessages(userA._id, String(match._id), { limit: 101 })
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+
+    const outsider = await User.create({
+      name: 'History Outsider',
+      email: 'history-outsider@chat.test',
+      passwordHash: 'hash',
+      role: 'BUILDER',
+    });
+    await expect(
+      getMatchMessages(outsider._id, String(match._id))
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 
   it('rejects malformed message and client IDs before persistence', async () => {
