@@ -36,6 +36,8 @@ export function SwipeCard({
   const interests = Array.isArray(card.interests) ? card.interests : [];
   const availability = Array.isArray(card.availability)
     ? card.availability
+    : Array.isArray(card.availability?.slots)
+    ? card.availability.slots
     : [];
 
   const handleDragEnd = (_event, info) => {

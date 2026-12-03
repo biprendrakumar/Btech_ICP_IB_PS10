@@ -75,11 +75,22 @@ export async function updateMyProfile(userId, updates) {
   return formatUserProfile(user, { includePrivate: true, includeSelfEmail: true });
 }
 
-export async function getPublicOrMatchedProfile(viewerId, targetUserId) {
-  if (!isValidObjectIdString(String(targetUserId))) {
-    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid user ID');
+export async function getPublicOrMatchedProfile(viewerId, targetIdOrUsername) {
+  const identifier = String(targetIdOrUsername || '').trim();
+  if (!identifier) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'User identifier is required');
   }
 
+  const targetQuery = isValidObjectIdString(identifier)
+    ? { _id: identifier }
+    : { username: identifier.toLowerCase() };
+
+  const target = await User.findOne(targetQuery).populate('skills.skillId', 'name category');
+  if (!target || target.isBanned) {
+    throw new AppError(404, 'USER_NOT_FOUND', 'User not found');
+  }
+
+  const targetUserId = target._id;
   const isSelf = String(viewerId) === String(targetUserId);
 
   if (!isSelf) {
@@ -94,11 +105,6 @@ export async function getPublicOrMatchedProfile(viewerId, targetUserId) {
     }
   }
 
-  const target = await User.findById(targetUserId).populate('skills.skillId', 'name category');
-  if (!target || target.isBanned) {
-    throw new AppError(404, 'USER_NOT_FOUND', 'User not found');
-  }
-
   let hasMatch = false;
   if (!isSelf) {
     hasMatch = Boolean(
@@ -109,14 +115,19 @@ export async function getPublicOrMatchedProfile(viewerId, targetUserId) {
     );
   }
 
-  return formatUserProfile(target, {
+  const formatted = formatUserProfile(target, {
     includePrivate: isSelf || hasMatch,
     includeSelfEmail: isSelf,
   });
+
+  return {
+    ...formatted,
+    isMatched: isSelf || hasMatch,
+  };
 }
 
-export async function listSkills(searchQuery = '') {
-  const filter = {};
+export async function listSkills(searchQuery = '', { includeInactive = false } = {}) {
+  const filter = includeInactive ? {} : { active: { $ne: false } };
   if (typeof searchQuery === 'string' && searchQuery.trim()) {
     const escaped = searchQuery.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const regex = new RegExp(escaped, 'i');

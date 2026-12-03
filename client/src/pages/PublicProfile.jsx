@@ -73,6 +73,8 @@ export function PublicProfile() {
   const interests = Array.isArray(profile.interests) ? profile.interests : [];
   const availability = Array.isArray(profile.availability)
     ? profile.availability
+    : Array.isArray(profile.availability?.slots)
+    ? profile.availability.slots
     : [];
   const links = profile.links || {};
 
