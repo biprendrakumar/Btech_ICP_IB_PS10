@@ -2,6 +2,8 @@ import {
   computeIndividualCompatibility,
   computeTeamCompatibility,
   computeRankingScore,
+  buildRolePreferenceProfile,
+  computeFeedbackBoost,
   normalizeStringSet,
   normalizeSkillMap,
   normalizeAvailability,
@@ -355,15 +357,34 @@ export async function getDeck({
 
   const userSwipeByTarget = new Map();
   const teamSwipeByTarget = new Map();
+  const likedUserIds = [];
+  const likedTeamIds = [];
   for (const s of swipes || []) {
     const tType = String(s.targetType || 'USER').toUpperCase();
     const targetId = toId(s.targetId);
+    const isPositive = s.action === 'LIKE' || s.action === 'SUPER';
     if (tType === 'TEAM') {
       teamSwipeByTarget.set(targetId, s);
+      if (isPositive) likedTeamIds.push(targetId);
     } else {
       userSwipeByTarget.set(targetId, s);
+      if (isPositive) likedUserIds.push(targetId);
     }
   }
+
+  // LEARN-1: Build viewer's role-preference profile from repeated LIKE/SUPER actions
+  const likedEntities = [];
+  if (likedUserIds.length >= 2) {
+    const likedUsers = await runQuery(User.find({ _id: { $in: likedUserIds } }));
+    for (const lu of likedUsers || []) likedEntities.push(lu);
+  }
+  if (likedTeamIds.length >= 2) {
+    const likedTeamSet = new Set(likedTeamIds);
+    for (const t of teams || []) {
+      if (likedTeamSet.has(toId(t._id))) likedEntities.push(t);
+    }
+  }
+  const rolePreferenceMap = buildRolePreferenceProfile(likedEntities);
 
   const viewerTeamIds = new Set();
   const memberIdsByTeam = new Map();
@@ -464,6 +485,7 @@ export async function getDeck({
 
       const { rankingScore, adjustments } = computeRankingScore(comp.rawScore, {
         lastActiveAt: candidate.lastActiveAt,
+        feedbackBoost: computeFeedbackBoost(candRoles, rolePreferenceMap),
         viewCount,
         availabilityRatio: comp.breakdown.availability,
         now,
@@ -561,6 +583,7 @@ export async function getDeck({
 
       const { rankingScore, adjustments } = computeRankingScore(comp.rawScore, {
         lastActiveAt: team.lastActiveAt || team.updatedAt,
+        feedbackBoost: computeFeedbackBoost(team.openRoles, rolePreferenceMap),
         viewCount,
         availabilityRatio: comp.breakdown.availability,
         now,

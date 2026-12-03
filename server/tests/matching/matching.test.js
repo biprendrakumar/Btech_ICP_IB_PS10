@@ -8,6 +8,8 @@ import {
   computeIndividualCompatibility,
   computeTeamCompatibility,
   computeRankingScore,
+  buildRolePreferenceProfile,
+  computeFeedbackBoost,
 } from '../../src/modules/matching/score.js';
 import {
   MatchingDeckCache,
@@ -247,6 +249,45 @@ describe('score.js (PS10 exact specification + Member 2 schemas)', () => {
     expect(scoreAligned.score).toBe(87);
     expect(scoreAligned.compatibilityScore).toBeGreaterThan(scoreUnaligned.compatibilityScore);
     expect(scoreAligned.why.complementarity).toBe(40.0);
+  });
+
+  it('LEARN-1: boosts rankingScore for repeatedly liked roles without altering compatibilityScore', async () => {
+    const profile = buildRolePreferenceProfile([
+      { roles: ['DESIGN'] },
+      { roles: ['DESIGN'] },
+      { roles: ['DESIGN'] },
+      { roles: ['BACKEND'] },
+    ]);
+    expect(computeFeedbackBoost(['DESIGN'], profile)).toBe(4);
+    expect(computeFeedbackBoost(['BACKEND'], profile)).toBe(0);
+
+    const models = createInMemoryModels({
+      events: [{ _id: 'e1', name: 'HackFest' }],
+      users: [
+        { _id: 'u1', name: 'Aman', roles: ['FRONTEND'], lookingForRoles: ['DESIGN', 'BACKEND'], experienceLevel: 2 },
+        { _id: 'liked1', name: 'D1', roles: ['DESIGN'], experienceLevel: 2 },
+        { _id: 'liked2', name: 'D2', roles: ['DESIGN'], experienceLevel: 2 },
+        { _id: 'cand_design', name: 'New Designer', roles: ['DESIGN'], lookingForRoles: ['FRONTEND'], experienceLevel: 2 },
+      ],
+      participants: ['u1', 'cand_design'].map((uid) => ({ eventId: 'e1', userId: uid, status: 'ACTIVE' })),
+      swipes: [
+        { eventId: 'e1', fromUser: 'u1', targetType: 'USER', targetId: 'liked1', action: 'LIKE' },
+        { eventId: 'e1', fromUser: 'u1', targetType: 'USER', targetId: 'liked2', action: 'LIKE' },
+      ],
+    });
+
+    const deck = await getDeck({
+      userId: 'u1',
+      eventId: 'e1',
+      filters: { type: 'user' },
+      models,
+      cache: new MatchingDeckCache(),
+      now: NOW,
+    });
+
+    expect(deck.items.length).toBe(1);
+    expect(deck.items[0].adjustments.feedbackBoost).toBe(2);
+    expect(deck.items[0].rankingScore).toBeGreaterThan(deck.items[0].compatibilityScore - 5);
   });
 });
 
