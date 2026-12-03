@@ -1,5 +1,4 @@
-@'
-# Dependencies
+﻿# Dependencies
 node_modules/
 **/node_modules/
 
@@ -32,4 +31,3 @@ desktop.ini
 # Temporary files
 *.tmp
 *.swp
-'@ | Set-Content .gitignore
