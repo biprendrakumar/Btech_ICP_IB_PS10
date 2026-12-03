@@ -46,9 +46,9 @@ rankingScore = round2(rawScore + activityBoost - repeatedViewPenalty - noAvailab
 
 ---
 
-## 2. Three Worked Examples
+## 2. Worked Examples (PS10 Walkthrough + Actual Seed Data)
 
-### Example 1 — Aman → Sara (PS10 Canonical Walkthrough)
+### Canonical PS10 Walkthrough — Aman → Sara (`score: 64`)
 - **Aman:** `roles: ['FRONTEND']`, `lookingForRoles: ['BACKEND', 'DESIGN']`, `interests: ['AI', 'EdTech']`, `availability: { slots: ['evenings', 'weekends'], mode: 'FLEXIBLE' }`, `experienceLevel: 2`, `college: 'IIT Delhi'`
 - **Sara:** `roles: ['BACKEND']`, `lookingForRoles: ['FRONTEND']`, `interests: ['AI', 'HealthTech']`, `availability: { slots: ['evenings'], mode: 'FLEXIBLE' }`, `experienceLevel: 3`, `college: 'IIT Delhi'`
 - **Calculation:**
@@ -58,29 +58,39 @@ rankingScore = round2(rawScore + activityBoost - repeatedViewPenalty - noAvailab
   - `experience`: `1 - |2 - 3| / 4 = 0.75` → **7.5**
   - `proximity`: same college → `1.0` → **10.0**
   - **Total:** `64.2` → **`score: 64`**
-  - **Reasons:** `["Covers your BACKEND need", "You cover their FRONTEND need", "Shared interests: ai", "Overlapping availability (1 slot)", "Same college"]`
 
-### Example 2 — Same-Role Overlap Without Need Match (Frontend → Frontend)
-- **Viewer (Riya):** `roles: ['FRONTEND']`, `lookingForRoles: ['BACKEND']`, `interests: ['Web3']`, `availability: { slots: ['evenings'], mode: 'HYBRID' }`, `experienceLevel: 2`, `city: 'New Delhi'`
-- **Candidate (Kabir):** `roles: ['FRONTEND']`, `lookingForRoles: ['ML']`, `interests: []`, `availability: { slots: ['weekends'], mode: 'HYBRID' }`, `experienceLevel: 4`, `city: 'New Delhi'`
+### Seed Data Worked Example 1 — `Builder 001` → `Builder 013` (`score: 67`)
+From `server/scripts/seed.js` (`builder001@teamup.dev` vs `builder013@teamup.dev`):
+- **Builder 001 (`i=1`):** `roles: ['FRONTEND']`, `lookingForRoles: ['BACKEND', 'DESIGN']`, `interests: ['Fintech', 'Climate']`, `availability: ['weekends', 'nights']`, `experienceLevel: 2`, `college: 'IIT Bombay'`
+- **Builder 013 (`i=13`):** `roles: ['BACKEND']`, `lookingForRoles: ['FRONTEND', 'ML']`, `interests: ['Fintech', 'EdTech']`, `availability: ['weekends', 'nights']`, `experienceLevel: 2`, `college: 'IIT Bombay'`
 - **Calculation:**
-  - `complementarity`: `avg(0/1, 0/1) = 0` → **0.0**
-  - `interests`: empty set on Kabir → safely `0` → **0.0**
-  - `availability`: disjoint slots → `0` → **0.0** (receives `-5` down-rank in `rankingScore`)
-  - `experience`: `1 - |2 - 4| / 4 = 0.5` → **5.0**
-  - `proximity`: same city → `0.6` → **6.0**
-  - **Total:** `11.0` → **`score: 11`** (`rankingScore: 6` after zero-availability down-rank)
+  - `complementarity`: `avg(1/2, 1/2) = 0.5` → **20.0**
+  - `interests`: `|{Fintech}| / |{Fintech, Climate, EdTech}| = 1/3` → **6.7**
+  - `availability`: `2 / 2 = 1.0` → **20.0**
+  - `experience`: `1 - |2 - 2| / 4 = 1.0` → **10.0**
+  - `proximity`: same college (`IIT Bombay`) → `1.0` → **10.0**
+  - **Total:** `66.67` → **`score: 67`**
 
-### Example 3 — Builder → Open Team (`ChaiOps`)
-- **Builder (Nidhi):** `roles: ['DESIGN']`, `skills: [{ name: 'Figma', level: 5 }]`, `interests: ['AI', 'HealthTech']`, `availability: { slots: ['evenings'], mode: 'FLEXIBLE' }`, `experienceLevel: 3`, `college: 'IIT Delhi'`
-- **Team (`ChaiOps`):** `openRoles: ['DESIGN']`, `status: 'OPEN'`, members: Aman (`AI, EdTech`, `['evenings', 'weekends']`, level `2`, `'IIT Delhi'`) & Sara (`AI, HealthTech`, `['evenings']`, level `3`, `'IIT Delhi'`)
+### Seed Data Worked Example 2 — `Builder 001` → `Builder 002` (`score: 17`)
+From `server/scripts/seed.js` (`builder001@teamup.dev` vs `builder002@teamup.dev`):
+- **Builder 002 (`i=2`):** `roles: ['FRONTEND']`, `lookingForRoles: ['BACKEND', 'DESIGN']`, `interests: ['HealthTech', 'EdTech']`, `availability: ['nights', 'mornings']`, `experienceLevel: 3`, `college: 'BITS Pilani'`
 - **Calculation:**
-  - `complementarity`: Nidhi covers `1 of 1` open role (`DESIGN`) → **40.0**
-  - `interests`: mean Jaccard vs Aman (`1/3`) and Sara (`1.0`) = `0.6667` → **13.3**
-  - `availability`: mean overlap vs Aman (`0.5`) and Sara (`1.0`) = `0.75` → **15.0**
-  - `experience`: mean vs Aman (`0.75`) and Sara (`1.0`) = `0.875` → **8.8**
-  - `proximity`: same college (`1.0`) → **10.0**
-  - **Total:** `87.1` → **`score: 87`**
+  - `complementarity`: `avg(0, 0) = 0` → **0.0** (both are `FRONTEND` needing `BACKEND`/`DESIGN`)
+  - `interests`: disjoint → **0.0**
+  - `availability`: `|{nights}| / |{weekends, nights, mornings}| = 1/3` → **6.7**
+  - `experience`: `1 - |2 - 3| / 4 = 0.75` → **7.5**
+  - `proximity`: different college & city → `0.3` → **3.0**
+  - **Total:** `17.17` → **`score: 17`**
+
+### Seed Data Worked Example 3 — `Builder 013` → `Seed Squad 01` (`score: 33`)
+From `server/scripts/seed.js` (`builder013@teamup.dev` vs open team `Seed Squad 01` with members `Builder 051` & `Builder 052`, `openRoles: ['BACKEND', 'DESIGN']`):
+- **Calculation:**
+  - `complementarity`: covers `BACKEND` (`1 of 2` open roles = `0.5`) → **20.0**
+  - `interests`: mean Jaccard vs `Builder 051` (`0`) and `Builder 052` (`0`) → **0.0**
+  - `availability`: mean overlap vs `Builder 051` (`0`) and `Builder 052` (`1/3`) = `0.1667` → **3.3**
+  - `experience`: mean vs `Builder 051` (`0.5`) and `Builder 052` (`0.75`) = `0.625` → **6.3**
+  - `proximity`: remote (`0.3` average) → **3.0**
+  - **Total:** `32.58` → **`score: 33`**
 
 ---
 

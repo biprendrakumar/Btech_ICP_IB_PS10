@@ -1,5 +1,4 @@
-import { describe, it } from 'node:test';
-import assert from 'node:assert/strict';
+import { describe, it, expect } from 'vitest';
 
 import {
   jaccardSimilarity,
@@ -142,33 +141,33 @@ describe('score.js (PS10 exact specification + Member 2 schemas)', () => {
     };
 
     const result = computeIndividualCompatibility(aman, sara);
-    assert.equal(result.score, 64);
-    assert.equal(result.compatibilityScore, 64);
-    assert.equal(result.why.complementarity, 30.0);
-    assert.equal(result.why.interests, 6.7);
-    assert.equal(result.why.availability, 10.0);
-    assert.equal(result.why.experience, 7.5);
-    assert.equal(result.why.proximity, 10.0);
-    assert.ok(result.why.reasons.some((r) => r.includes('BACKEND')));
-    assert.ok(result.why.reasons.some((r) => r.includes('FRONTEND')));
+    expect(result.score).toBe(64);
+    expect(result.compatibilityScore).toBe(64);
+    expect(result.why.complementarity).toBe(30.0);
+    expect(result.why.interests).toBe(6.7);
+    expect(result.why.availability).toBe(10.0);
+    expect(result.why.experience).toBe(7.5);
+    expect(result.why.proximity).toBe(10.0);
+    expect(result.why.reasons.some((r) => r.includes('BACKEND'))).toBe(true);
+    expect(result.why.reasons.some((r) => r.includes('FRONTEND'))).toBe(true);
   });
 
   it('returns 0 similarity safely for empty interest and availability sets', () => {
-    assert.equal(jaccardSimilarity([], ['AI', 'FinTech']), 0);
-    assert.equal(jaccardSimilarity(['AI'], []), 0);
-    assert.equal(availabilityOverlap({ slots: [] }, { slots: ['evenings'] }), 0);
-    assert.equal(availabilityOverlap({ slots: ['evenings'] }, { slots: [] }), 0);
-    assert.equal(availabilityOverlap(null, undefined), 0);
+    expect(jaccardSimilarity([], ['AI', 'FinTech'])).toBe(0);
+    expect(jaccardSimilarity(['AI'], [])).toBe(0);
+    expect(availabilityOverlap({ slots: [] }, { slots: ['evenings'] })).toBe(0);
+    expect(availabilityOverlap({ slots: ['evenings'] }, { slots: [] })).toBe(0);
+    expect(availabilityOverlap(null, undefined)).toBe(0);
   });
 
   it('uses PS10 experience formula 1 - |A.level - B.level| / 4 and proximity tiers', () => {
-    assert.equal(computeExperienceScore(2, 3), 0.75);
-    assert.equal(computeExperienceScore(1, 4), 0.25);
-    assert.equal(computeExperienceScore(null, 3), 0.5);
+    expect(computeExperienceScore(2, 3)).toBe(0.75);
+    expect(computeExperienceScore(1, 4)).toBe(0.25);
+    expect(computeExperienceScore(null, 3)).toBe(0.5);
 
-    assert.equal(computeProximity({ college: 'IIT Delhi' }, { college: 'IIT Delhi' }).score, 1.0);
-    assert.equal(computeProximity({ city: 'New Delhi' }, { city: 'New Delhi' }).score, 0.6);
-    assert.equal(computeProximity({ city: 'New Delhi' }, { city: 'Pune' }).score, 0.3);
+    expect(computeProximity({ college: 'IIT Delhi' }, { college: 'IIT Delhi' }).score).toBe(1.0);
+    expect(computeProximity({ city: 'New Delhi' }, { city: 'New Delhi' }).score).toBe(0.6);
+    expect(computeProximity({ city: 'New Delhi' }, { city: 'Pune' }).score).toBe(0.3);
   });
 
   it('keeps compatibilityScore and why isolated from ranking boosts and penalties', () => {
@@ -199,11 +198,11 @@ describe('score.js (PS10 exact specification + Member 2 schemas)', () => {
       now: NOW,
     });
 
-    assert.deepEqual(base, snapshot);
-    assert.equal(ranked.adjustments.activityBoost, 3);
-    assert.equal(ranked.adjustments.repeatedViewPenalty, 8);
-    assert.equal(ranked.adjustments.noAvailabilityPenalty, 5);
-    assert.equal(ranked.rankingScore, Number((base.rawScore + 3 - 8 - 5).toFixed(2)));
+    expect(base).toEqual(snapshot);
+    expect(ranked.adjustments.activityBoost).toBe(3);
+    expect(ranked.adjustments.repeatedViewPenalty).toBe(8);
+    expect(ranked.adjustments.noAvailabilityPenalty).toBe(5);
+    expect(ranked.rankingScore).toBe(Number((base.rawScore + 3 - 8 - 5).toFixed(2)));
   });
 
   it('evaluates all existing team members and open roles for team recommendations', () => {
@@ -245,9 +244,9 @@ describe('score.js (PS10 exact specification + Member 2 schemas)', () => {
     const scoreAligned = computeTeamCompatibility(nidhi, team, alignedMembers);
     const scoreUnaligned = computeTeamCompatibility(nidhi, team, unalignedMembers);
 
-    assert.equal(scoreAligned.score, 87);
-    assert.ok(scoreAligned.compatibilityScore > scoreUnaligned.compatibilityScore);
-    assert.equal(scoreAligned.why.complementarity, 40.0);
+    expect(scoreAligned.score).toBe(87);
+    expect(scoreAligned.compatibilityScore).toBeGreaterThan(scoreUnaligned.compatibilityScore);
+    expect(scoreAligned.why.complementarity).toBe(40.0);
   });
 });
 
@@ -263,20 +262,19 @@ describe('deck.cache & swipe lifecycle', () => {
       eventId: 'e1',
       filters: { limit: 20, page: 1, role: 'backend', skills: ['react', 'node'] },
     });
-    assert.equal(k1, k2);
+    expect(k1).toBe(k2);
 
     const cache = new MatchingDeckCache({ ttlMs: 60_000 });
     cache.set(k1, { items: [], meta: {}, candidateIds: ['u2'] }, { userId: 'u1', eventId: 'e1' });
-    assert.ok(cache.get(k1));
+    expect(cache.get(k1)).toBeTruthy();
     cache.invalidateUserDecks('u2');
-    assert.equal(cache.get(k1), null);
+    expect(cache.get(k1)).toBeNull();
 
-    // Verify exported hook functions exist and execute cleanly
-    assert.equal(typeof invalidateOnSwipe, 'function');
-    assert.equal(typeof invalidateOnProfileChange, 'function');
-    assert.equal(typeof invalidateOnBlock, 'function');
-    assert.equal(typeof invalidateOnEventParticipationChange, 'function');
-    assert.equal(typeof invalidateOnTeamChange, 'function');
+    expect(typeof invalidateOnSwipe).toBe('function');
+    expect(typeof invalidateOnProfileChange).toBe('function');
+    expect(typeof invalidateOnBlock).toBe('function');
+    expect(typeof invalidateOnEventParticipationChange).toBe('function');
+    expect(typeof invalidateOnTeamChange).toBe('function');
     invalidateOnSwipe('u1', 'e1', 'u2');
     invalidateOnProfileChange('u1', ['e1']);
     invalidateOnBlock('u1', 'u2');
@@ -285,11 +283,11 @@ describe('deck.cache & swipe lifecycle', () => {
   });
 
   it('re-enables PASS swipes after 7 days using Member 2 lastActionAt', () => {
-    assert.equal(isSwipeStillBlocking({ action: 'LIKE', lastActionAt: TEN_DAYS_AGO }, NOW), true);
-    assert.equal(isSwipeStillBlocking({ action: 'SUPER', lastActionAt: TEN_DAYS_AGO }, NOW), true);
-    assert.equal(isSwipeStillBlocking({ action: 'PASS', lastActionAt: TWO_DAYS_AGO }, NOW), true);
-    assert.equal(isSwipeStillBlocking({ action: 'PASS', lastActionAt: TEN_DAYS_AGO }, NOW), false);
-    assert.equal(isSwipeStillBlocking({ action: 'UNDONE', lastActionAt: ONE_HOUR_AGO }, NOW), false);
+    expect(isSwipeStillBlocking({ action: 'LIKE', lastActionAt: TEN_DAYS_AGO }, NOW)).toBe(true);
+    expect(isSwipeStillBlocking({ action: 'SUPER', lastActionAt: TEN_DAYS_AGO }, NOW)).toBe(true);
+    expect(isSwipeStillBlocking({ action: 'PASS', lastActionAt: TWO_DAYS_AGO }, NOW)).toBe(true);
+    expect(isSwipeStillBlocking({ action: 'PASS', lastActionAt: TEN_DAYS_AGO }, NOW)).toBe(false);
+    expect(isSwipeStillBlocking({ action: 'UNDONE', lastActionAt: ONE_HOUR_AGO }, NOW)).toBe(false);
   });
 });
 
@@ -363,14 +361,14 @@ describe('deck.service getDeck (Member 2 schema compatible)', () => {
       now: NOW,
     });
 
-    assert.equal(page1.meta.total, 2);
-    assert.equal(page1.meta.hasMore, true);
-    assert.ok(page1.meta.nextCursor);
-    assert.equal(page1.items[0].id, 'u2');
-    assert.equal(page1.items[0].score, 64);
-    assert.equal(page1.items[0].target.links, undefined);
-    assert.equal(page1.items[0].target.contactLinks, undefined);
-    assert.equal(page1.items[0].target.passwordHash, undefined);
+    expect(page1.meta.total).toBe(2);
+    expect(page1.meta.hasMore).toBe(true);
+    expect(page1.meta.nextCursor).toBeTruthy();
+    expect(page1.items[0].id).toBe('u2');
+    expect(page1.items[0].score).toBe(64);
+    expect(page1.items[0].target.links).toBeUndefined();
+    expect(page1.items[0].target.contactLinks).toBeUndefined();
+    expect(page1.items[0].target.passwordHash).toBeUndefined();
 
     const page2 = await getDeck({
       userId: 'u1',
@@ -380,10 +378,10 @@ describe('deck.service getDeck (Member 2 schema compatible)', () => {
       cache,
       now: NOW,
     });
-    assert.equal(page2.items.length, 1);
-    assert.equal(page2.items[0].id, 'u3');
-    assert.equal(page2.meta.hasMore, false);
-    assert.equal(page2.meta.nextCursor, null);
+    expect(page2.items.length).toBe(1);
+    expect(page2.items[0].id).toBe('u3');
+    expect(page2.meta.hasMore).toBe(false);
+    expect(page2.meta.nextCursor).toBeNull();
   });
 
   it('supports combined USER + TEAM decks, DECK-3 filters, and deadlinePassed', async () => {
@@ -446,11 +444,8 @@ describe('deck.service getDeck (Member 2 schema compatible)', () => {
       now: NOW,
     });
 
-    assert.equal(combined.items.length, 2);
-    assert.deepEqual(
-      combined.items.map((i) => i.type).sort(),
-      ['TEAM', 'USER']
-    );
+    expect(combined.items.length).toBe(2);
+    expect(combined.items.map((i) => i.type).sort()).toEqual(['TEAM', 'USER']);
 
     const closed = await getDeck({
       userId: 'u1',
@@ -460,8 +455,8 @@ describe('deck.service getDeck (Member 2 schema compatible)', () => {
       cache: new MatchingDeckCache(),
       now: NOW,
     });
-    assert.equal(closed.items.length, 0);
-    assert.equal(closed.meta.deadlinePassed, true);
+    expect(closed.items.length).toBe(0);
+    expect(closed.meta.deadlinePassed).toBe(true);
   });
 
   it('excludes users in full teams, filters ?role by candidate roles, and invalidates off-page caches', async () => {
@@ -560,11 +555,8 @@ describe('deck.service getDeck (Member 2 schema compatible)', () => {
       now: NOW,
     });
 
-    assert.equal(roleFiltered.meta.total, 2);
-    assert.deepEqual(
-      roleFiltered.items.map((i) => i.id),
-      ['u2']
-    );
+    expect(roleFiltered.meta.total).toBe(2);
+    expect(roleFiltered.items.map((i) => i.id)).toEqual(['u2']);
 
     const cachedHit = await getDeck({
       userId: 'u1',
@@ -574,7 +566,7 @@ describe('deck.service getDeck (Member 2 schema compatible)', () => {
       cache,
       now: NOW,
     });
-    assert.equal(cachedHit.meta.cached, true);
+    expect(cachedHit.meta.cached).toBe(true);
 
     cache.invalidateUserDecks('u5');
     const afterInvalidation = await getDeck({
@@ -585,7 +577,7 @@ describe('deck.service getDeck (Member 2 schema compatible)', () => {
       cache,
       now: NOW,
     });
-    assert.equal(afterInvalidation.meta.cached, false);
+    expect(afterInvalidation.meta.cached).toBe(false);
 
     const localTeams = await getDeck({
       userId: 'u1',
@@ -595,7 +587,7 @@ describe('deck.service getDeck (Member 2 schema compatible)', () => {
       cache: new MatchingDeckCache(),
       now: NOW,
     });
-    assert.equal(localTeams.items.length, 0);
+    expect(localTeams.items.length).toBe(0);
   });
 });
 
@@ -625,7 +617,7 @@ describe('deck.controller', () => {
 
     const unauthRes = makeRes();
     await controller.getDeck({ params: { id: 'e1' }, query: {} }, unauthRes);
-    assert.equal(unauthRes.statusCode, 401);
+    expect(unauthRes.statusCode).toBe(401);
 
     let capturedErr = null;
     await controller.getDeck(
@@ -635,15 +627,15 @@ describe('deck.controller', () => {
         capturedErr = err;
       }
     );
-    assert.equal(capturedErr.status, 400);
+    expect(capturedErr.status).toBe(400);
 
     const okRes = makeRes();
     await controller.getDeck(
       { user: { _id: 'u1' }, params: { id: 'e1' }, query: { role: 'BACKEND', skills: 'react,node' } },
       okRes
     );
-    assert.equal(okRes.statusCode, 200);
-    assert.equal(okRes.body.success, true);
-    assert.equal(okRes.body.data.items.length, 1);
+    expect(okRes.statusCode).toBe(200);
+    expect(okRes.body.success).toBe(true);
+    expect(okRes.body.data.items.length).toBe(1);
   });
 });
